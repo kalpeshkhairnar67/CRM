@@ -100,3 +100,23 @@
 - **Tested:** `FinanceCollectionIntegrationTest` passed (3 tests), including dynamic Business/GP submissions, persisted executive attribution, empty-GP rejection, and Admin success with Employee/HR/Project Manager denials for finance/collection access. V16 applied successfully on isolated `sargcrm_test`. Frontend typecheck, lint, and production build passed; lint reports the existing AuthContext Fast Refresh warning. Full `mvn verify` was also attempted: the changed collection tests and 28 other tests passed, but 18 Authentication/Attendance test setups errored while deleting users referenced by existing attendance-session/notification rows in the shared test schema. The application schema was not used.
 - **Requirements source note:** the requested Fix Plan PDF was not available in the workspace; these E/V changes follow the requested batch and the existing legacy collection field definitions inspected in `legacy/`.
 - **Remaining:** No remaining fix-plan batches. Team Leader was not tested, per the requested role scope.
+
+## UI fix batch — chat theme, WFO/WFH, mobile sidebar, branding
+
+### Implemented (frontend only; backend untouched)
+
+- **Chat theme:** removed the forced brown/chocolate panel styles from `AppShell.css`; chat now uses the app light theme with readable sender names and timestamps on both received and own bubbles (own-bubble time is white at 92% opacity), the standard avatar gradient, and light-theme emoji picker, attachment button, and composer.
+- **Chat behavior:** conversation history auto-scrolls to the newest message; an empty state shows when no conversation is selected or a conversation has no messages; the floating Messages button is hidden while on the Messages page so it can never cover the Send button; the floating button respects the mobile safe-area inset.
+- **Mobile sidebar:** `mobileOpen` state is passed from `AppShell` into `Sidebar` (`sidebar-mobile-open` class); the hamburger opens, close button and backdrop close, nav links close after navigation, and background scrolling is locked while open. The old CSS rule tied the open state to the collapse toggle and is replaced.
+- **WFO/WFH:** dashboard dropdown replaced with two click-to-select buttons (building/home icons, hover and selected states) feeding the existing check-in API; check-in remains idempotent server-side.
+- **Dashboard stats:** secondary stat row added ("On project today", using the existing `onProject` figure — no new backend field); clickable cards use a hover-lift wrapper link; table rows have hover highlighting.
+- **Branding:** tab title changed to "SargCRM · Sarg Softech", favicon set to the Sarg logo, Bolt preview image replaced with the logo, and Open Graph/Twitter tags configured in `frontend/index.html`.
+
+### Verified
+
+- `npm run typecheck` passed, `npm run lint` passed (only the pre-existing AuthContext Fast Refresh warning), `npm run build` passed.
+- Not executed in this environment: browser interaction testing, Spring Boot test suite (requires MySQL), Docker/Nginx runtime checks.
+
+### Known remaining gaps
+
+- Backend items from the request (absent calculation, rate limiting behind Nginx, cookie settings, chat pagination, Docker configs) were not changed in this batch; the earlier documented issues in Batch 5 (18 test-setup failures on the shared test schema) still stand.

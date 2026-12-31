@@ -2,28 +2,36 @@
 
 ## Product intent & audience
 
-- SargCRM: internal CRM for managing chat, attendance (WFO/WFH tracking), and employee/workflow pages.
-- Frontend: React + TypeScript (Vite + Tailwind), styles centralized in `frontend/src/index.css`. Backend is Java Spring Boot (not runnable in this environment); frontend-only fixes are the norm.
+- SargCRM: internal workforce/CRM web app for Sarg Softech with attendance (check-in/out, WFO/WFH), leave management, projects/tasks, dashboard stats, and team chat/messaging (WebSocket).
+- Five roles with distinct permissions: ADMIN, HR, PROJECT_MANAGER, TEAM_LEADER, EMPLOYEE. Role-based sidebar, dashboard content, page access, and API authorization.
 
 ## Brand personality & voice
 
-- Practical, tool-like app; user communicates casually and expects direct, working fixes.
+- Professional, internal-tooling tone; honest, verified reporting style expected (never claim unverified fixes; results recorded in PROGRESS.md).
 
 ## Visual design & UX direction
 
-- App-wide light theme with a purple accent (own chat messages use a purple gradient with white text).
-- Avoid brown/"chocolate" color schemes — one was accidentally forced onto the chat panel and caused dark-on-dark text; it was removed.
-- Chat bubbles: sender name and timestamps must be clearly readable on both received (light grey) and sent (purple) bubbles; avoid low-opacity timestamp text.
-- Chat message history auto-scrolls to the newest message on open/receive.
-- Interaction pattern preference: click-to-select large buttons (e.g., "WFO · Office" / "WFH · Home", selected state highlighted white) over dropdowns or drag-and-drop for work-mode selection on the dashboard attendance tracker.
+- Light theme with white cards/contrast on accent colors; the chat panel previously had a forced dark "chocolate" scheme that broke readability — removed in favor of the light theme (user's original complaint, kept despite a contradictory instruction to apply chocolate theme consistently).
+- Chat: auto-scroll to newest message, empty-state message, emoji picker/attachment buttons in standard theme.
+- WFO/WFH selection: two click-to-select cards/buttons (OFFICE/HOME) with building/home icons, hover effects, clear selected state; immediate selection, feeds existing check-in API.
+- Tables/lists: row hover highlighting, active-row states, clickable stat cards with hover lift.
+- Mobile: sidebar with hamburger open, close button/backdrop/menu-item close, body scroll lock; floating Messages button hidden on Messages page and respects safe-area insets.
+- Stat cards: Total/Present/Absent clickable to open filtered views; status colors for On Leave, Present, Absent, Pending, Approved.
+- Branding: title "SargCRM · Sarg Softech", Sarg logo favicon, custom Open Graph preview (Bolt share image removed).
 
 ## Decisions, constraints & rationale
 
-- Theme bugs are fixed centrally in `frontend/src/index.css` since page-level color schemes were forced there.
-- Changes must pass TypeScript check and production build before handoff.
-- User expects proactive issue-finding across pages, delivered in a single consolidated response ("one chat").
+- Frontend verified via typecheck, ESLint, and production build before declaring fixes; all results logged in PROGRESS.md.
+- Data integrity rules: never show fake statistics; hide empty Team Status sections for roles without applicable data; employees on approved leave/holidays/pre-cutoff not counted as Absent.
+- Update patterns: independent dashboard card refresh, no scroll reset on project/task updates, preserve filters/tabs/pagination/scroll, prevent stale API responses overwriting newer data; avoid duplicate API calls, use caching/invalidation, request cancellation, race-condition handling.
+- Security: rate limiting must use real client IP behind Nginx (don't trust arbitrary X-Forwarded-For); refresh cookies Secure in production HTTPS, environment-specific for local HTTP; keep HttpOnly/SameSite correct.
+- Deployment: Docker + Nginx production configs needed (reverse proxy, WebSocket upgrades, SPA fallback, health checks, no exposed DB ports); separate dev/prod env vars (VITE_API_URL), no hardcoded IPs/secrets.
+- Backend environment constraint: this environment lacks MySQL and Java/Maven toolchain, so backend changes (absent calc fix, 18 failing test setups from shared test schema conflicts, rate limiting, cookie config, chat pagination) remain unverified/undone. Tests need isolated databases/containers; never run destructive integration tests against production data.
+- Pending: Team Leader role testing, five-role permission verification, chat history server-side pagination (load recent first, older on upward scroll), final QA report.
 
 ## Open questions & assumptions
 
-- Other pages may still have off-theme (brown/legacy) styling; user will report specific pages for the same central fix.
-- WFO/WFH selection currently applies at check-in on the dashboard; persistence semantics for attendance records not yet verified against the Spring Boot backend.
+- Theme contradiction unresolved: prompt asked for consistent chocolate theme while user complained chat was unreadable with it — light theme kept; confirm which direction is final.
+- Whether backend work should resume where MySQL/Maven are available (next steps: absent calculation fix, test isolation).
+- "On project today" stat card uses existing data only; confirm data source is sufficient.
+- Attendance cutoff rules, weekend/working-day configuration, and period filtering for dashboard feed ("Today" label mismatch) still need backend verification.
