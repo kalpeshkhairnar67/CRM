@@ -1,0 +1,689 @@
+// ===== com/sarg/CRM/Controller/FieldController.java =====
+package com.sarg.CRM.Controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sarg.CRM.Controller.WorkRules;
+import com.sarg.CRM.Entity.FieldLink;
+import com.sarg.CRM.Entity.FieldRecord;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Entity.WorkSession;
+import com.sarg.CRM.Repository.FieldLinkRepository;
+import com.sarg.CRM.Repository.FieldRecordRepository;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Repository.WorkSessionRepository;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/field"})
+public class FieldController {
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final ObjectMapper JSON = new ObjectMapper();
+    @Autowired
+    private FieldRecordRepository records;
+    @Autowired
+    private WorkSessionRepository sessions;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+    @Autowired
+    private FieldLinkRepository links;
+
+    @GetMapping(value={"/me"})
+    public Map<String, Object> me(Authentication authentication) {
+        HashMap<String, Object> hashMap;
+        Cloneable cloneable2;
+        Users users = this.current(authentication);
+        boolean bl = this.manager(users);
+        LinkedHashMap<Long, String> linkedHashMap = new LinkedHashMap<Long, String>();
+        ArrayList<HashMap<String, Object>> arrayList = new ArrayList<HashMap<String, Object>>();
+        for (Cloneable cloneable2 : this.userRepo.findAll()) {
+            linkedHashMap.put(((Users)cloneable2).getId(), FieldController.name((Users)cloneable2));
+            if (Boolean.FALSE.equals(((Users)cloneable2).getActive()) || ((Users)cloneable2).getId().equals(users.getId())) continue;
+            hashMap = new HashMap<String, Object>();
+            hashMap.put("id", ((Users)cloneable2).getId());
+            hashMap.put("name", FieldController.name((Users)cloneable2));
+            arrayList.add(hashMap);
+        }
+        String string = "%," + users.getId() + ",%";
+        cloneable2 = new ArrayList();
+        for (FieldRecord fieldRecord : this.records.work(bl, users.getId(), string)) {
+            ((ArrayList)cloneable2).add(this.view(fieldRecord, users, bl, linkedHashMap));
+        }
+        hashMap = new HashMap();
+        hashMap.put("manager", bl);
+        hashMap.put("records", cloneable2);
+        hashMap.put("people", arrayList);
+        hashMap.put("gpTotal", this.records.gp(bl, users.getId(), string, "%", (Pageable)PageRequest.of((int)0, (int)1)).getTotalElements());
+        hashMap.put("gpShared", this.records.gpSharedWith(string));
+        return hashMap;
+    }
+
+    @GetMapping(value={"/gp"})
+    public Map<String, Object> gp(Authentication authentication, @RequestParam(defaultValue="") String string, @RequestParam(defaultValue="0") int n) {
+        Cloneable cloneable2;
+        Users users = this.current(authentication);
+        boolean bl = this.manager(users);
+        HashMap<Long, String> hashMap = new HashMap<Long, String>();
+        for (Cloneable cloneable2 : this.userRepo.findAll()) {
+            hashMap.put(((Users)cloneable2).getId(), FieldController.name((Users)cloneable2));
+        }
+        Iterator iterator = this.records.gp(bl, users.getId(), "%," + users.getId() + ",%", "%" + string.trim().toLowerCase() + "%", (Pageable)PageRequest.of((int)Math.max(n, 0), (int)25));
+        cloneable2 = new ArrayList();
+        for (FieldRecord fieldRecord : iterator.getContent()) {
+            ((ArrayList)cloneable2).add(this.view(fieldRecord, users, bl, hashMap));
+        }
+        HashMap hashMap2 = new HashMap();
+        hashMap2.put("total", iterator.getTotalElements());
+        hashMap2.put("rows", cloneable2);
+        return hashMap2;
+    }
+
+    private Map<String, Object> view(FieldRecord fieldRecord, Users users, boolean bl, Map<Long, String> map) {
+        boolean bl2 = fieldRecord.getUserId().equals(users.getId());
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        hashMap.put("id", fieldRecord.getId());
+        hashMap.put("by", map.getOrDefault(fieldRecord.getUserId(), "-"));
+        hashMap.put("filledBy", fieldRecord.getFilledBy());
+        hashMap.put("customerName", fieldRecord.getCustomerName());
+        hashMap.put("phone", fieldRecord.getPhone());
+        hashMap.put("place", fieldRecord.getPlace());
+        hashMap.put("details", fieldRecord.getDetails());
+        hashMap.put("status", fieldRecord.getStatus());
+        hashMap.put("workType", fieldRecord.getWorkType());
+        hashMap.put("company", fieldRecord.getCompany());
+        hashMap.put("purpose", fieldRecord.getPurpose());
+        hashMap.put("budget", fieldRecord.getBudget());
+        hashMap.put("timeline", fieldRecord.getTimeline());
+        hashMap.put("createdAt", FieldController.millis(fieldRecord.getCreatedAt()));
+        hashMap.put("canShare", bl2 || bl);
+        ArrayList<Long> arrayList = new ArrayList<Long>();
+        if (fieldRecord.getSharedWith() != null) {
+            for (String string : fieldRecord.getSharedWith().split(",")) {
+                if (string.isEmpty()) continue;
+                arrayList.add(Long.valueOf(string));
+            }
+        }
+        hashMap.put("sharedWith", arrayList);
+        hashMap.put("category", fieldRecord.getCategory());
+        if (fieldRecord.getGpData() != null) {
+            String string = "GP".equals(fieldRecord.getCategory()) ? "gp" : "extra";
+            try {
+                hashMap.put(string, JSON.readValue(fieldRecord.getGpData(), LinkedHashMap.class));
+            }
+            catch (Exception exception) {
+                hashMap.put(string, Map.of());
+            }
+        }
+        return hashMap;
+    }
+
+    @PostMapping(value={"/add"})
+    public ResponseEntity<?> add(Authentication authentication, @RequestBody Map<String, String> map) {
+        String string = "GP".equals(map.get("category")) ? "GP" : "WEBSITE";
+        FieldRecord fieldRecord = FieldController.record(map, string);
+        if (fieldRecord == null) {
+            return ResponseEntity.status((int)400).body(Map.of("message", FieldController.missing(string)));
+        }
+        fieldRecord.setUserId(this.current(authentication).getId());
+        this.records.save(fieldRecord);
+        return ResponseEntity.ok(Map.of("message", "Saved"));
+    }
+
+    @PostMapping(value={"/share/{id}"})
+    public ResponseEntity<?> share(Authentication authentication, @PathVariable Long l2, @RequestBody List<Long> list) {
+        Users users = this.current(authentication);
+        FieldRecord fieldRecord = this.records.findById(l2).orElse(null);
+        if (fieldRecord != null && (fieldRecord.getUserId().equals(users.getId()) || this.manager(users))) {
+            StringBuilder stringBuilder = new StringBuilder(",");
+            list.stream().distinct().limit(100L).forEach(l -> stringBuilder.append((long)l).append(','));
+            fieldRecord.setSharedWith(stringBuilder.toString());
+            this.records.save(fieldRecord);
+            return ResponseEntity.ok(Map.of("message", "Shared"));
+        }
+        return ResponseEntity.status((int)403).body(Map.of("message", "Not allowed"));
+    }
+
+    @PostMapping(value={"/link"})
+    public ResponseEntity<?> link(Authentication authentication, @RequestBody Map<String, String> map) {
+        Users users = this.current(authentication);
+        if (!this.manager(users)) {
+            return ResponseEntity.status((int)403).body(Map.of("message", "Not allowed"));
+        }
+        byte[] byArray = new byte[24];
+        new SecureRandom().nextBytes(byArray);
+        FieldLink fieldLink = new FieldLink();
+        fieldLink.setToken(Base64.getUrlEncoder().withoutPadding().encodeToString(byArray));
+        fieldLink.setCreatedBy(users.getId());
+        fieldLink.setExecutive(FieldController.text(map, "executive", 250));
+        fieldLink.setCreatedAt(LocalDateTime.now(IST));
+        String string = String.valueOf(map.get("category"));
+        fieldLink.setCategory(!string.equals("GP") && !string.equals("OTHER") ? "WEBSITE" : string);
+        this.links.save(fieldLink);
+        return ResponseEntity.ok(Map.of("token", fieldLink.getToken()));
+    }
+
+    private static Map<String, String> clean(Map<String, String> map, Set<String> set) {
+        LinkedHashMap<String, String> linkedHashMap = new LinkedHashMap<String, String>();
+        for (String string : map.keySet()) {
+            String string2 = FieldController.text(map, string, 1000);
+            if (string2.isEmpty() || set.contains(string) || !string.matches("[A-Za-z0-9]{1,40}") || linkedHashMap.size() >= 250) continue;
+            linkedHashMap.put(string, string2);
+        }
+        return linkedHashMap;
+    }
+
+    private static String json(Map<String, String> map) {
+        try {
+            String string = JSON.writeValueAsString(map);
+            return string.getBytes(StandardCharsets.UTF_8).length > 60000 ? null : string;
+        }
+        catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    static String missing(String string) {
+        return "GP".equals(string) ? "Fill at least one field" : "Contact person is required";
+    }
+
+    static FieldRecord record(Map<String, String> map, String string) {
+        FieldRecord fieldRecord = new FieldRecord();
+        fieldRecord.setCategory(string);
+        fieldRecord.setStatus("New");
+        fieldRecord.setCreatedAt(LocalDateTime.now(IST));
+        if ("GP".equals(string)) {
+            Map<String, String> map2 = FieldController.clean(map, Set.of("category"));
+            if (map2.isEmpty()) {
+                return null;
+            }
+            fieldRecord.setCompany(FieldController.text(map2, "gpName", 250));
+            String string2 = FieldController.text(map2, "taluka", 100);
+            String string3 = FieldController.text(map2, "district", 100);
+            fieldRecord.setPlace(string2 + (!string2.isEmpty() && !string3.isEmpty() ? ", " : "") + string3);
+            fieldRecord.setCustomerName(FieldController.text(map2, "sarpanchName", 250));
+            fieldRecord.setPhone(FieldController.text(map2, "sarpanchMobile", 30));
+            String string4 = FieldController.json(map2);
+            if (string4 == null) {
+                return null;
+            }
+            fieldRecord.setGpData(string4);
+            return fieldRecord;
+        }
+        fieldRecord.setCustomerName(FieldController.text(map, "customerName", 250));
+        if (fieldRecord.getCustomerName().isEmpty()) {
+            return null;
+        }
+        fieldRecord.setPhone(FieldController.text(map, "phone", 30));
+        fieldRecord.setPlace(FieldController.text(map, "place", 250));
+        fieldRecord.setDetails(FieldController.text(map, "details", 2000));
+        String string5 = FieldController.text(map, "status", 30);
+        if (!string5.isEmpty()) {
+            fieldRecord.setStatus(string5);
+        }
+        fieldRecord.setWorkType(FieldController.text(map, "workType", 100));
+        fieldRecord.setCompany(FieldController.text(map, "company", 250));
+        fieldRecord.setPurpose(FieldController.text(map, "purpose", 250));
+        fieldRecord.setBudget(FieldController.text(map, "budget", 100));
+        fieldRecord.setTimeline(FieldController.text(map, "timeline", 100));
+        Map<String, String> map3 = FieldController.clean(map, Set.of("category", "customerName", "phone", "place", "details", "status", "workType", "company", "purpose", "budget", "timeline"));
+        if (!map3.isEmpty()) {
+            fieldRecord.setGpData(FieldController.json(map3));
+        }
+        return fieldRecord;
+    }
+
+    @GetMapping(value={"/today"})
+    public ResponseEntity<?> today(Authentication authentication) {
+        if (!this.manager(this.current(authentication))) {
+            return ResponseEntity.status((int)403).body(Map.of("message", "Not allowed"));
+        }
+        LocalDateTime localDateTime = LocalDateTime.now(IST);
+        LocalDate localDate = localDateTime.toLocalDate();
+        LocalDateTime localDateTime2 = localDate.atStartOfDay();
+        boolean bl = localDate.getDayOfWeek() == DayOfWeek.SUNDAY || WorkRules.saturdayOff(localDate);
+        Set set = this.leaveRequestRepository.findByFromDateLessThanEqualAndToDateGreaterThanEqual(localDate, localDate).stream().filter(leaveRequest -> leaveRequest.getStatus() != null && leaveRequest.getStatus().equalsIgnoreCase("APPROVED")).filter(leaveRequest -> leaveRequest.getUser() != null).map(leaveRequest -> leaveRequest.getUser().getId()).collect(Collectors.toSet());
+        HashMap<Long, List> hashMap = new HashMap<Long, List>();
+        for (WorkSession workSession : this.sessions.findByCheckInBetweenOrderByCheckInAsc(localDateTime2, localDateTime2.plusDays(1L))) {
+            hashMap.computeIfAbsent(workSession.getUserId(), l -> new ArrayList()).add(workSession);
+        }
+        int n = 0;
+        int n2 = 0;
+        ArrayList arrayList = new ArrayList();
+        for (Users users : this.userRepo.findAll()) {
+            String string;
+            List list = (List)hashMap.get(users.getId());
+            if (list == null && Boolean.FALSE.equals(users.getActive())) continue;
+            HashMap<String, Object> hashMap2 = new HashMap<String, Object>();
+            hashMap2.put("name", FieldController.name(users));
+            String string2 = bl ? "off" : (string = set.contains(users.getId()) ? "leave" : "absent");
+            if (list != null) {
+                long l2 = 0L;
+                boolean bl2 = false;
+                for (WorkSession workSession : list) {
+                    if (workSession.getCheckOut() == null) {
+                        bl2 = true;
+                    }
+                    l2 += Math.max(0L, Duration.between(workSession.getCheckIn(), workSession.getCheckOut() == null ? localDateTime : workSession.getCheckOut()).getSeconds());
+                }
+                String string3 = string = bl2 ? "in" : "out";
+                if (bl2) {
+                    ++n;
+                } else {
+                    ++n2;
+                }
+                hashMap2.put("firstIn", FieldController.millis(((WorkSession)list.get(0)).getCheckIn()));
+                hashMap2.put("lastOut", bl2 ? null : FieldController.millis(((WorkSession)list.get(list.size() - 1)).getCheckOut()));
+                hashMap2.put("seconds", l2);
+            }
+            hashMap2.put("state", string);
+            arrayList.add(hashMap2);
+        }
+        HashMap hashMap3 = new HashMap();
+        hashMap3.put("in", n);
+        hashMap3.put("out", n2);
+        hashMap3.put("leave", set.size());
+        hashMap3.put("scheduledOff", bl);
+        hashMap3.put("team", arrayList);
+        return ResponseEntity.ok((Object)hashMap3);
+    }
+
+    private Users current(Authentication authentication) {
+        return this.userRepo.findByUsername(authentication.getName()).orElseThrow(() -> new RuntimeException("User not found"));
+    }
+
+    private boolean manager(Users users) {
+        return users.getRoles().stream().anyMatch(role -> "Admin".equals(role.getName()) || "HR".equals(role.getName()));
+    }
+
+    private static String name(Users users) {
+        String string = ((users.getFirstname() == null ? "" : users.getFirstname()) + " " + (users.getLastname() == null ? "" : users.getLastname())).trim();
+        return string.isEmpty() ? users.getUsername() : string;
+    }
+
+    private static String text(Map<String, String> map, String string, int n) {
+        String string2 = map.get(string) == null ? "" : map.get(string).trim();
+        return string2.length() > n ? string2.substring(0, n) : string2;
+    }
+
+    private static Long millis(LocalDateTime localDateTime) {
+        return localDateTime == null ? null : Long.valueOf(localDateTime.atZone(IST).toInstant().toEpochMilli());
+    }
+}
+
+// ===== com/sarg/CRM/Controller/FieldLinkController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Controller.FieldController;
+import com.sarg.CRM.Entity.FieldLink;
+import com.sarg.CRM.Entity.FieldRecord;
+import com.sarg.CRM.Repository.FieldLinkRepository;
+import com.sarg.CRM.Repository.FieldRecordRepository;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/user/field-link"})
+public class FieldLinkController {
+    @Autowired
+    private FieldLinkRepository links;
+    @Autowired
+    private FieldRecordRepository records;
+
+    @GetMapping(value={"/{token}"})
+    public ResponseEntity<?> check(@PathVariable String string) {
+        return this.usable(string) == null ? this.expired() : ResponseEntity.ok(Map.of("category", this.usable(string).getCategory()));
+    }
+
+    @PostMapping(value={"/{token}"})
+    public synchronized ResponseEntity<?> submit(@PathVariable String string, @RequestBody Map<String, String> map) {
+        FieldLink fieldLink = this.usable(string);
+        if (fieldLink == null) {
+            return this.expired();
+        }
+        String string2 = fieldLink.getCategory();
+        FieldRecord fieldRecord = FieldController.record(map, string2);
+        if (fieldRecord == null) {
+            return ResponseEntity.status((int)400).body(Map.of("message", FieldController.missing(string2)));
+        }
+        fieldRecord.setStatus("New");
+        fieldRecord.setUserId(fieldLink.getCreatedBy());
+        fieldRecord.setFilledBy(fieldLink.getExecutive() == null || fieldLink.getExecutive().isEmpty() ? "Form link" : fieldLink.getExecutive());
+        this.records.save(fieldRecord);
+        fieldLink.setUsedAt(FieldLinkController.now());
+        this.links.save(fieldLink);
+        return ResponseEntity.ok(Map.of("message", "Saved"));
+    }
+
+    private FieldLink usable(String string) {
+        FieldLink fieldLink = this.links.findByToken(string).orElse(null);
+        return fieldLink == null || fieldLink.getUsedAt() != null || fieldLink.getCreatedAt().plusDays(7L).isBefore(FieldLinkController.now()) ? null : fieldLink;
+    }
+
+    private ResponseEntity<?> expired() {
+        return ResponseEntity.status((int)410).body(Map.of("message", "This link has expired"));
+    }
+
+    private static LocalDateTime now() {
+        return LocalDateTime.now(ZoneId.of("Asia/Kolkata"));
+    }
+}
+
+// ===== com/sarg/CRM/Entity/FieldLink.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name="field_link")
+public class FieldLink {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable=false, unique=true, length=64)
+    private String token;
+    @Column(nullable=false)
+    private Long createdBy;
+    private String executive;
+    private LocalDateTime createdAt;
+    private LocalDateTime usedAt;
+    private String category;
+
+    public String getCategory() {
+        return this.category == null ? "WEBSITE" : this.category;
+    }
+
+    public void setCategory(String string) {
+        this.category = string;
+    }
+
+    public String getToken() {
+        return this.token;
+    }
+
+    public void setToken(String string) {
+        this.token = string;
+    }
+
+    public Long getCreatedBy() {
+        return this.createdBy;
+    }
+
+    public void setCreatedBy(Long l) {
+        this.createdBy = l;
+    }
+
+    public String getExecutive() {
+        return this.executive;
+    }
+
+    public void setExecutive(String string) {
+        this.executive = string;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return this.createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime localDateTime) {
+        this.createdAt = localDateTime;
+    }
+
+    public LocalDateTime getUsedAt() {
+        return this.usedAt;
+    }
+
+    public void setUsedAt(LocalDateTime localDateTime) {
+        this.usedAt = localDateTime;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/FieldRecord.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name="field_record")
+public class FieldRecord {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable=false)
+    private Long userId;
+    @Column(nullable=false)
+    private String customerName;
+    private String phone;
+    private String place;
+    @Column(length=2000)
+    private String details;
+    private String status;
+    private String workType;
+    private String company;
+    private String purpose;
+    private String budget;
+    private String timeline;
+    private LocalDateTime createdAt;
+    @Column(length=2000)
+    private String sharedWith;
+    private String filledBy;
+    private String category;
+    @Column(columnDefinition="text")
+    private String gpData;
+
+    public String getWorkType() {
+        return this.workType;
+    }
+
+    public void setWorkType(String string) {
+        this.workType = string;
+    }
+
+    public String getCompany() {
+        return this.company;
+    }
+
+    public void setCompany(String string) {
+        this.company = string;
+    }
+
+    public String getPurpose() {
+        return this.purpose;
+    }
+
+    public void setPurpose(String string) {
+        this.purpose = string;
+    }
+
+    public String getBudget() {
+        return this.budget;
+    }
+
+    public void setBudget(String string) {
+        this.budget = string;
+    }
+
+    public String getTimeline() {
+        return this.timeline;
+    }
+
+    public void setTimeline(String string) {
+        this.timeline = string;
+    }
+
+    public String getFilledBy() {
+        return this.filledBy;
+    }
+
+    public void setFilledBy(String string) {
+        this.filledBy = string;
+    }
+
+    public String getCategory() {
+        return this.category;
+    }
+
+    public void setCategory(String string) {
+        this.category = string;
+    }
+
+    public String getGpData() {
+        return this.gpData;
+    }
+
+    public void setGpData(String string) {
+        this.gpData = string;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long l) {
+        this.userId = l;
+    }
+
+    public String getCustomerName() {
+        return this.customerName;
+    }
+
+    public void setCustomerName(String string) {
+        this.customerName = string;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String string) {
+        this.phone = string;
+    }
+
+    public String getPlace() {
+        return this.place;
+    }
+
+    public void setPlace(String string) {
+        this.place = string;
+    }
+
+    public String getDetails() {
+        return this.details;
+    }
+
+    public void setDetails(String string) {
+        this.details = string;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String string) {
+        this.status = string;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return this.createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime localDateTime) {
+        this.createdAt = localDateTime;
+    }
+
+    public String getSharedWith() {
+        return this.sharedWith;
+    }
+
+    public void setSharedWith(String string) {
+        this.sharedWith = string;
+    }
+}
+
+// ===== com/sarg/CRM/Repository/FieldLinkRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.FieldLink;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface FieldLinkRepository
+extends JpaRepository<FieldLink, Long> {
+    public Optional<FieldLink> findByToken(String var1);
+}
+
+// ===== com/sarg/CRM/Repository/FieldRecordRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.FieldRecord;
+import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface FieldRecordRepository
+extends JpaRepository<FieldRecord, Long> {
+    @Query(value="select r from FieldRecord r where (r.category is null or r.category <> 'GP') and (:mgr = true or r.userId = :me or r.sharedWith like :tag) order by r.id desc")
+    public List<FieldRecord> work(@Param(value="mgr") boolean var1, @Param(value="me") Long var2, @Param(value="tag") String var3);
+
+    @Query(value="select r from FieldRecord r where r.category = 'GP' and (:mgr = true or r.userId = :me or r.sharedWith like :tag) and (lower(r.company) like :q or lower(r.place) like :q or lower(r.customerName) like :q or r.phone like :q) order by r.id desc")
+    public Page<FieldRecord> gp(@Param(value="mgr") boolean var1, @Param(value="me") Long var2, @Param(value="tag") String var3, @Param(value="q") String var4, Pageable var5);
+
+    @Query(value="select r.id from FieldRecord r where r.category = 'GP' and r.sharedWith like :tag")
+    public List<Long> gpSharedWith(@Param(value="tag") String var1);
+}

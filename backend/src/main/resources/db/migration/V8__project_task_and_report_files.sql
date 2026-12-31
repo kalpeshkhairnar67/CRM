@@ -1,0 +1,22 @@
+CREATE TABLE files (
+    id VARCHAR(36) NOT NULL,
+    project_id VARCHAR(36) NOT NULL,
+    task_id VARCHAR(36) NULL,
+    daily_report_id VARCHAR(36) NULL,
+    uploaded_by VARCHAR(36) NOT NULL,
+    stored_filename VARCHAR(100) NOT NULL,
+    original_filename VARCHAR(255) NOT NULL,
+    content_type VARCHAR(100) NOT NULL,
+    file_size BIGINT NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    KEY idx_file_project_created (project_id, created_at),
+    KEY idx_file_task_created (task_id, created_at),
+    KEY idx_file_report_created (daily_report_id, created_at),
+    CONSTRAINT fk_file_project FOREIGN KEY (project_id) REFERENCES projects (id),
+    CONSTRAINT fk_file_task FOREIGN KEY (task_id) REFERENCES tasks (id),
+    CONSTRAINT fk_file_daily_report FOREIGN KEY (daily_report_id) REFERENCES daily_reports (id),
+    CONSTRAINT fk_file_uploader FOREIGN KEY (uploaded_by) REFERENCES users (id),
+    CONSTRAINT ck_file_target CHECK (task_id IS NULL OR daily_report_id IS NULL),
+    CONSTRAINT ck_file_size CHECK (file_size > 0 AND file_size <= 5242880)
+);

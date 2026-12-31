@@ -1,0 +1,1139 @@
+// ===== com/sarg/CRM/Controller/ComplaintController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.ComplaintRequestDTO;
+import com.sarg.CRM.Entity.Complaint;
+import com.sarg.CRM.Service.ComplaintService;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(value={"*"})
+@RestController
+@RequestMapping(value={"/Sarg/api/user"})
+public class ComplaintController {
+    @Autowired
+    private ComplaintService complaintService;
+
+    @PostMapping(value={"/complaints/submit"})
+    public ResponseEntity<String> submitComplaint(@RequestBody ComplaintRequestDTO complaintDTO) {
+        Complaint saved = this.complaintService.submitComplaint(complaintDTO);
+        return ResponseEntity.ok((Object)("Complaint submitted successfully with ID: " + saved.getId()));
+    }
+
+    @GetMapping(value={"/get-all-complaints"})
+    public ResponseEntity<List<Complaint>> getAllComplaints() {
+        return ResponseEntity.ok(this.complaintService.getAllComplaints());
+    }
+
+    @GetMapping(value={"/get-by-id-complaints/{id}"})
+    public ResponseEntity<Complaint> getComplaintById(@PathVariable Long id) {
+        return ResponseEntity.ok((Object)this.complaintService.getComplaintById(id));
+    }
+
+    @PutMapping(value={"/update-complaints/{id}"})
+    public ResponseEntity<Complaint> updateComplaint(@PathVariable Long id, @RequestBody ComplaintRequestDTO complaintDTO) {
+        return ResponseEntity.ok((Object)this.complaintService.updateComplaint(id, complaintDTO));
+    }
+
+    @DeleteMapping(value={"/delete-complaints/{id}"})
+    public ResponseEntity<String> deleteComplaint(@PathVariable Long id) {
+        this.complaintService.deleteComplaint(id);
+        return ResponseEntity.ok((Object)"Complaint deleted successfully.");
+    }
+}
+
+// ===== com/sarg/CRM/Controller/FeedbackController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.FeedbackRequestDTO;
+import com.sarg.CRM.Entity.Feedback;
+import com.sarg.CRM.Service.FeedbackService;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/user"})
+@CrossOrigin(value={"*"})
+public class FeedbackController {
+    @Autowired
+    private FeedbackService feedbackService;
+
+    @PostMapping(value={"/submit-feedback"})
+    public ResponseEntity<Feedback> submitFeedback(@RequestBody FeedbackRequestDTO feedbackRequestDTO) {
+        Feedback feedback = this.feedbackService.saveFeedback(feedbackRequestDTO);
+        return ResponseEntity.ok((Object)feedback);
+    }
+
+    @GetMapping(value={"/all-feedback"})
+    public ResponseEntity<List<Feedback>> getAllFeedback() {
+        if (!this.isAdminOrHr()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.FORBIDDEN).build();
+        }
+        return ResponseEntity.ok(this.feedbackService.getAllFeedback());
+    }
+
+    @GetMapping(value={"/get-id/{id}"})
+    public ResponseEntity<Feedback> getFeedbackById(@PathVariable Long l) {
+        if (!this.isAdminOrHr()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.FORBIDDEN).build();
+        }
+        return this.feedbackService.getFeedbackById(l).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+    }
+
+    @PutMapping(value={"/update-feedback/{id}"})
+    public ResponseEntity<Feedback> updateFeedback(@PathVariable Long l, @RequestBody FeedbackRequestDTO feedbackRequestDTO) {
+        if (!this.isAdminOrHr()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.FORBIDDEN).build();
+        }
+        return ResponseEntity.ok((Object)this.feedbackService.updateFeedback(l, feedbackRequestDTO));
+    }
+
+    @PutMapping(value={"/feedback-status/{id}"})
+    @PreAuthorize(value="hasAnyAuthority('Admin', 'HR')")
+    public ResponseEntity<Feedback> updateFeedbackStatus(@PathVariable Long l, @RequestBody Map<String, String> map) {
+        if (!this.isAdminOrHr()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.FORBIDDEN).build();
+        }
+        return ResponseEntity.ok((Object)this.feedbackService.updateStatus(l, map.get("status")));
+    }
+
+    @DeleteMapping(value={"/delete-feedback/{id}"})
+    @PreAuthorize(value="hasAnyAuthority('Admin', 'HR')")
+    public ResponseEntity<String> deleteFeedback(@PathVariable Long l) {
+        if (!this.isAdminOrHr()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.FORBIDDEN).body((Object)"Only Admin or HR can delete feedback");
+        }
+        this.feedbackService.deleteFeedback(l);
+        return ResponseEntity.ok((Object)("Feedback deleted with id: " + l));
+    }
+
+    private boolean isAdminOrHr() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.isAuthenticated() && authentication.getAuthorities().stream().anyMatch(grantedAuthority -> "Admin".equalsIgnoreCase(grantedAuthority.getAuthority()) || "HR".equalsIgnoreCase(grantedAuthority.getAuthority()));
+    }
+}
+
+// ===== com/sarg/CRM/DTO/ComplaintRequestDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class ComplaintRequestDTO {
+    private String complaintType;
+    private String subject;
+    private String description;
+    private String urgencyLevel;
+    private String email;
+    private boolean isAnonymous = true;
+
+    public String getComplaintType() {
+        return this.complaintType;
+    }
+
+    public void setComplaintType(String complaintType) {
+        this.complaintType = complaintType;
+    }
+
+    public String getSubject() {
+        return this.subject;
+    }
+
+    public void setSubject(String subject) {
+        this.subject = subject;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getUrgencyLevel() {
+        return this.urgencyLevel;
+    }
+
+    public void setUrgencyLevel(String urgencyLevel) {
+        this.urgencyLevel = urgencyLevel;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public boolean isAnonymous() {
+        return this.isAnonymous;
+    }
+
+    public void setAnonymous(boolean anonymous) {
+        this.isAnonymous = anonymous;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/FeedbackRequestDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class FeedbackRequestDTO {
+    private String fullName;
+    private String jobTitle;
+    private String department;
+    private String date;
+    private String currentProjectExperience;
+    private boolean skillsUtilized;
+    private boolean workloadManageable;
+    private int overallSatisfaction;
+    private String communicationEffectiveness;
+    private String ideasWelcomed;
+    private String feedbackFromManagers;
+    private boolean accessToTraining;
+    private String careerGrowthClear;
+    private String likesMost;
+    private String improvementSuggestions;
+    private String managementSuggestions;
+
+    public String getFullName() {
+        return this.fullName;
+    }
+
+    public void setFullName(String fullName) {
+        this.fullName = fullName;
+    }
+
+    public String getJobTitle() {
+        return this.jobTitle;
+    }
+
+    public void setJobTitle(String jobTitle) {
+        this.jobTitle = jobTitle;
+    }
+
+    public String getDepartment() {
+        return this.department;
+    }
+
+    public void setDepartment(String department) {
+        this.department = department;
+    }
+
+    public String getDate() {
+        return this.date;
+    }
+
+    public void setDate(String date) {
+        this.date = date;
+    }
+
+    public String getCurrentProjectExperience() {
+        return this.currentProjectExperience;
+    }
+
+    public void setCurrentProjectExperience(String currentProjectExperience) {
+        this.currentProjectExperience = currentProjectExperience;
+    }
+
+    public boolean isSkillsUtilized() {
+        return this.skillsUtilized;
+    }
+
+    public void setSkillsUtilized(boolean skillsUtilized) {
+        this.skillsUtilized = skillsUtilized;
+    }
+
+    public boolean isWorkloadManageable() {
+        return this.workloadManageable;
+    }
+
+    public void setWorkloadManageable(boolean workloadManageable) {
+        this.workloadManageable = workloadManageable;
+    }
+
+    public int getOverallSatisfaction() {
+        return this.overallSatisfaction;
+    }
+
+    public void setOverallSatisfaction(int overallSatisfaction) {
+        this.overallSatisfaction = overallSatisfaction;
+    }
+
+    public String getCommunicationEffectiveness() {
+        return this.communicationEffectiveness;
+    }
+
+    public void setCommunicationEffectiveness(String communicationEffectiveness) {
+        this.communicationEffectiveness = communicationEffectiveness;
+    }
+
+    public String getIdeasWelcomed() {
+        return this.ideasWelcomed;
+    }
+
+    public void setIdeasWelcomed(String ideasWelcomed) {
+        this.ideasWelcomed = ideasWelcomed;
+    }
+
+    public String getFeedbackFromManagers() {
+        return this.feedbackFromManagers;
+    }
+
+    public void setFeedbackFromManagers(String feedbackFromManagers) {
+        this.feedbackFromManagers = feedbackFromManagers;
+    }
+
+    public boolean isAccessToTraining() {
+        return this.accessToTraining;
+    }
+
+    public void setAccessToTraining(boolean accessToTraining) {
+        this.accessToTraining = accessToTraining;
+    }
+
+    public String getCareerGrowthClear() {
+        return this.careerGrowthClear;
+    }
+
+    public void setCareerGrowthClear(String careerGrowthClear) {
+        this.careerGrowthClear = careerGrowthClear;
+    }
+
+    public String getLikesMost() {
+        return this.likesMost;
+    }
+
+    public void setLikesMost(String likesMost) {
+        this.likesMost = likesMost;
+    }
+
+    public String getImprovementSuggestions() {
+        return this.improvementSuggestions;
+    }
+
+    public void setImprovementSuggestions(String improvementSuggestions) {
+        this.improvementSuggestions = improvementSuggestions;
+    }
+
+    public String getManagementSuggestions() {
+        return this.managementSuggestions;
+    }
+
+    public void setManagementSuggestions(String managementSuggestions) {
+        this.managementSuggestions = managementSuggestions;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/MonthlyPerformanceDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class MonthlyPerformanceDTO {
+    private String month;
+    private int high;
+    private int average;
+    private int low;
+
+    public String getMonth() {
+        return this.month;
+    }
+
+    public void setMonth(String month) {
+        this.month = month;
+    }
+
+    public int getHigh() {
+        return this.high;
+    }
+
+    public void setHigh(int high) {
+        this.high = high;
+    }
+
+    public int getAverage() {
+        return this.average;
+    }
+
+    public void setAverage(int average) {
+        this.average = average;
+    }
+
+    public int getLow() {
+        return this.low;
+    }
+
+    public void setLow(int low) {
+        this.low = low;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/PerformanceDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.util.List;
+
+public class PerformanceDto {
+    private Long userId;
+    private String firstname;
+    private String role;
+    private String projectName;
+    private int totalTasks;
+    private int completedTasks;
+    private int pendingTasks;
+    private int delayedTasks;
+    private double performancePercent;
+    private double averageRating;
+    private String performanceLevel;
+    private List<String> reviews;
+    private List<Integer> ratings;
+
+    public PerformanceDto(Long userId, String firstname, String role, String projectName, int totalTasks, int completedTasks, int pendingTasks, int delayedTasks, double performancePercent, double averageRating, String performanceLevel, List<String> reviews) {
+        this.userId = userId;
+        this.firstname = firstname;
+        this.role = role;
+        this.projectName = projectName;
+        this.totalTasks = totalTasks;
+        this.completedTasks = completedTasks;
+        this.pendingTasks = pendingTasks;
+        this.delayedTasks = delayedTasks;
+        this.performancePercent = performancePercent;
+        this.averageRating = averageRating;
+        this.performanceLevel = performanceLevel;
+        this.reviews = reviews;
+    }
+
+    public PerformanceDto() {
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getRole() {
+        return this.role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public int getTotalTasks() {
+        return this.totalTasks;
+    }
+
+    public void setTotalTasks(int totalTasks) {
+        this.totalTasks = totalTasks;
+    }
+
+    public int getCompletedTasks() {
+        return this.completedTasks;
+    }
+
+    public void setCompletedTasks(int completedTasks) {
+        this.completedTasks = completedTasks;
+    }
+
+    public int getPendingTasks() {
+        return this.pendingTasks;
+    }
+
+    public void setPendingTasks(int pendingTasks) {
+        this.pendingTasks = pendingTasks;
+    }
+
+    public int getDelayedTasks() {
+        return this.delayedTasks;
+    }
+
+    public void setDelayedTasks(int delayedTasks) {
+        this.delayedTasks = delayedTasks;
+    }
+
+    public double getPerformancePercent() {
+        return this.performancePercent;
+    }
+
+    public void setPerformancePercent(double performancePercent) {
+        this.performancePercent = performancePercent;
+    }
+
+    public double getAverageRating() {
+        return this.averageRating;
+    }
+
+    public void setAverageRating(double averageRating) {
+        this.averageRating = averageRating;
+    }
+
+    public String getPerformanceLevel() {
+        return this.performanceLevel;
+    }
+
+    public void setPerformanceLevel(String performanceLevel) {
+        this.performanceLevel = performanceLevel;
+    }
+
+    public List<String> getReviews() {
+        return this.reviews;
+    }
+
+    public void setReviews(List<String> reviews) {
+        this.reviews = reviews;
+    }
+
+    public List<Integer> getRatings() {
+        return this.ratings;
+    }
+
+    public void setRatings(List<Integer> ratings) {
+        this.ratings = ratings;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Complaint.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name="complaints")
+public class Complaint {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String complaintType;
+    private String subject;
+    @Column(length=2000)
+    private String description;
+    private String urgencyLevel;
+    private String email;
+    private boolean isAnonymous;
+    private LocalDateTime submittedAt;
+
+    public Complaint() {
+    }
+
+    public Complaint(String complaintType, String subject, String description, String urgencyLevel, String email, boolean isAnonymous, LocalDateTime submittedAt) {
+        this.complaintType = complaintType;
+        this.subject = subject;
+        this.description = description;
+        this.urgencyLevel = urgencyLevel;
+        this.email = email;
+        this.isAnonymous = isAnonymous;
+        this.submittedAt = submittedAt;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getComplaintType() {
+        return this.complaintType;
+    }
+
+    public void setComplaintType(String complaintType) {
+        this.complaintType = complaintType;
+    }
+
+    public String getSubject() {
+        return this.subject;
+    }
+
+    public void setSubject(String subject) {
+        this.subject = subject;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getUrgencyLevel() {
+        return this.urgencyLevel;
+    }
+
+    public void setUrgencyLevel(String urgencyLevel) {
+        this.urgencyLevel = urgencyLevel;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public boolean isIsAnonymous() {
+        return this.isAnonymous;
+    }
+
+    public void setIsAnonymous(boolean isAnonymous) {
+        this.isAnonymous = isAnonymous;
+    }
+
+    public LocalDateTime getSubmittedAt() {
+        return this.submittedAt;
+    }
+
+    public void setSubmittedAt(LocalDateTime submittedAt) {
+        this.submittedAt = submittedAt;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Feedback.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name="feedbacks")
+public class Feedback {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String fullName;
+    private String jobTitle;
+    private String department;
+    private String date;
+    private String currentProjectExperience;
+    private boolean skillsUtilized;
+    private boolean workloadManageable;
+    private int overallSatisfaction;
+    private String communicationEffectiveness;
+    private String ideasWelcomed;
+    private String feedbackFromManagers;
+    private boolean accessToTraining;
+    private String careerGrowthClear;
+    private String likesMost;
+    private String improvementSuggestions;
+    private String managementSuggestions;
+    @Column(nullable=false)
+    private String status = "NEW";
+
+    public Feedback() {
+    }
+
+    public Feedback(Long l, String string, String string2, String string3, String string4, String string5, boolean bl, boolean bl2, int n, String string6, String string7, String string8, boolean bl3, String string9, String string10, String string11, String string12) {
+        this.id = l;
+        this.fullName = string;
+        this.jobTitle = string2;
+        this.department = string3;
+        this.date = string4;
+        this.currentProjectExperience = string5;
+        this.skillsUtilized = bl;
+        this.workloadManageable = bl2;
+        this.overallSatisfaction = n;
+        this.communicationEffectiveness = string6;
+        this.ideasWelcomed = string7;
+        this.feedbackFromManagers = string8;
+        this.accessToTraining = bl3;
+        this.careerGrowthClear = string9;
+        this.likesMost = string10;
+        this.improvementSuggestions = string11;
+        this.managementSuggestions = string12;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long l) {
+        this.id = l;
+    }
+
+    public String getFullName() {
+        return this.fullName;
+    }
+
+    public void setFullName(String string) {
+        this.fullName = string;
+    }
+
+    public String getJobTitle() {
+        return this.jobTitle;
+    }
+
+    public void setJobTitle(String string) {
+        this.jobTitle = string;
+    }
+
+    public String getDepartment() {
+        return this.department;
+    }
+
+    public void setDepartment(String string) {
+        this.department = string;
+    }
+
+    public String getDate() {
+        return this.date;
+    }
+
+    public void setDate(String string) {
+        this.date = string;
+    }
+
+    public String getCurrentProjectExperience() {
+        return this.currentProjectExperience;
+    }
+
+    public void setCurrentProjectExperience(String string) {
+        this.currentProjectExperience = string;
+    }
+
+    public boolean isSkillsUtilized() {
+        return this.skillsUtilized;
+    }
+
+    public void setSkillsUtilized(boolean bl) {
+        this.skillsUtilized = bl;
+    }
+
+    public boolean isWorkloadManageable() {
+        return this.workloadManageable;
+    }
+
+    public void setWorkloadManageable(boolean bl) {
+        this.workloadManageable = bl;
+    }
+
+    public int getOverallSatisfaction() {
+        return this.overallSatisfaction;
+    }
+
+    public void setOverallSatisfaction(int n) {
+        this.overallSatisfaction = n;
+    }
+
+    public String getCommunicationEffectiveness() {
+        return this.communicationEffectiveness;
+    }
+
+    public void setCommunicationEffectiveness(String string) {
+        this.communicationEffectiveness = string;
+    }
+
+    public String getIdeasWelcomed() {
+        return this.ideasWelcomed;
+    }
+
+    public void setIdeasWelcomed(String string) {
+        this.ideasWelcomed = string;
+    }
+
+    public String getFeedbackFromManagers() {
+        return this.feedbackFromManagers;
+    }
+
+    public void setFeedbackFromManagers(String string) {
+        this.feedbackFromManagers = string;
+    }
+
+    public boolean isAccessToTraining() {
+        return this.accessToTraining;
+    }
+
+    public void setAccessToTraining(boolean bl) {
+        this.accessToTraining = bl;
+    }
+
+    public String getCareerGrowthClear() {
+        return this.careerGrowthClear;
+    }
+
+    public void setCareerGrowthClear(String string) {
+        this.careerGrowthClear = string;
+    }
+
+    public String getLikesMost() {
+        return this.likesMost;
+    }
+
+    public void setLikesMost(String string) {
+        this.likesMost = string;
+    }
+
+    public String getImprovementSuggestions() {
+        return this.improvementSuggestions;
+    }
+
+    public void setImprovementSuggestions(String string) {
+        this.improvementSuggestions = string;
+    }
+
+    public String getManagementSuggestions() {
+        return this.managementSuggestions;
+    }
+
+    public void setManagementSuggestions(String string) {
+        this.managementSuggestions = string;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String string) {
+        this.status = string;
+    }
+}
+
+// ===== com/sarg/CRM/Repository/ComplaintRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Complaint;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface ComplaintRepository
+extends JpaRepository<Complaint, Long> {
+}
+
+// ===== com/sarg/CRM/Repository/FeedbackRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Feedback;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface FeedbackRepository
+extends JpaRepository<Feedback, Long> {
+}
+
+// ===== com/sarg/CRM/Service/ComplaintService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.ComplaintRequestDTO;
+import com.sarg.CRM.Entity.Complaint;
+import com.sarg.CRM.Repository.ComplaintRepository;
+import jakarta.persistence.EntityNotFoundException;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class ComplaintService {
+    @Autowired
+    private ComplaintRepository complaintRepository;
+
+    public Complaint submitComplaint(ComplaintRequestDTO dto) {
+        Complaint complaint = new Complaint();
+        complaint.setComplaintType(dto.getComplaintType());
+        complaint.setSubject(dto.getSubject());
+        complaint.setDescription(dto.getDescription());
+        complaint.setUrgencyLevel(dto.getUrgencyLevel());
+        complaint.setEmail(dto.isAnonymous() ? null : dto.getEmail());
+        complaint.setIsAnonymous(dto.isAnonymous());
+        complaint.setSubmittedAt(LocalDateTime.now());
+        return (Complaint)this.complaintRepository.save(complaint);
+    }
+
+    public List<Complaint> getAllComplaints() {
+        return this.complaintRepository.findAll();
+    }
+
+    public Complaint getComplaintById(Long id) {
+        return (Complaint)this.complaintRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Complaint not found with ID: " + id));
+    }
+
+    public Complaint updateComplaint(Long id, ComplaintRequestDTO dto) {
+        Complaint complaint = this.getComplaintById(id);
+        complaint.setComplaintType(dto.getComplaintType());
+        complaint.setSubject(dto.getSubject());
+        complaint.setDescription(dto.getDescription());
+        complaint.setUrgencyLevel(dto.getUrgencyLevel());
+        complaint.setEmail(dto.isAnonymous() ? null : dto.getEmail());
+        complaint.setIsAnonymous(dto.isAnonymous());
+        return (Complaint)this.complaintRepository.save(complaint);
+    }
+
+    public void deleteComplaint(Long id) {
+        Complaint complaint = this.getComplaintById(id);
+        this.complaintRepository.delete(complaint);
+    }
+}
+
+// ===== com/sarg/CRM/Service/FeedbackService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.FeedbackRequestDTO;
+import com.sarg.CRM.Entity.Feedback;
+import com.sarg.CRM.Repository.FeedbackRepository;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class FeedbackService {
+    @Autowired
+    private FeedbackRepository feedbackRepository;
+
+    public Feedback saveFeedback(FeedbackRequestDTO feedbackRequestDTO) {
+        Feedback feedback = this.mapDtoToEntity(feedbackRequestDTO);
+        return (Feedback)this.feedbackRepository.save(feedback);
+    }
+
+    public List<Feedback> getAllFeedback() {
+        return this.feedbackRepository.findAll();
+    }
+
+    public Optional<Feedback> getFeedbackById(Long l) {
+        return this.feedbackRepository.findById(l);
+    }
+
+    public Feedback updateFeedback(Long l, FeedbackRequestDTO feedbackRequestDTO) {
+        Feedback feedback = (Feedback)this.feedbackRepository.findById(l).orElseThrow(() -> new RuntimeException("Feedback not found with id: " + l));
+        Feedback feedback2 = this.mapDtoToEntity(feedbackRequestDTO);
+        feedback2.setId(feedback.getId());
+        feedback2.setStatus(feedback.getStatus());
+        return (Feedback)this.feedbackRepository.save(feedback2);
+    }
+
+    public void deleteFeedback(Long l) {
+        this.feedbackRepository.deleteById(l);
+    }
+
+    public Feedback updateStatus(Long l, String string) {
+        String string2;
+        String string3 = string2 = string == null ? "" : string.trim().toUpperCase();
+        if (!(string2.equals("NEW") || string2.equals("UNRESOLVED") || string2.equals("RESOLVED"))) {
+            throw new IllegalArgumentException("Status must be NEW, UNRESOLVED or RESOLVED");
+        }
+        Feedback feedback = (Feedback)this.feedbackRepository.findById(l).orElseThrow(() -> new RuntimeException("Feedback not found with id: " + l));
+        feedback.setStatus(string2);
+        return (Feedback)this.feedbackRepository.save(feedback);
+    }
+
+    private Feedback mapDtoToEntity(FeedbackRequestDTO feedbackRequestDTO) {
+        return new Feedback(null, feedbackRequestDTO.getFullName(), feedbackRequestDTO.getJobTitle(), feedbackRequestDTO.getDepartment(), feedbackRequestDTO.getDate(), feedbackRequestDTO.getCurrentProjectExperience(), feedbackRequestDTO.isSkillsUtilized(), feedbackRequestDTO.isWorkloadManageable(), feedbackRequestDTO.getOverallSatisfaction(), feedbackRequestDTO.getCommunicationEffectiveness(), feedbackRequestDTO.getIdeasWelcomed(), feedbackRequestDTO.getFeedbackFromManagers(), feedbackRequestDTO.isAccessToTraining(), feedbackRequestDTO.getCareerGrowthClear(), feedbackRequestDTO.getLikesMost(), feedbackRequestDTO.getImprovementSuggestions(), feedbackRequestDTO.getManagementSuggestions());
+    }
+}
+
+// ===== com/sarg/CRM/Service/PerformanceService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.BestEmployeeDTO;
+import com.sarg.CRM.DTO.MonthlyPerformanceDTO;
+import com.sarg.CRM.DTO.PerformanceDto;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.TaskRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.Month;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class PerformanceService {
+    @Autowired
+    private TaskRepository taskRepo;
+    @Autowired
+    private UserRepo userRepo;
+
+    public List<MonthlyPerformanceDTO> getPerformance(Long l) {
+        List<Task> list = this.taskRepo.findByAssignedToId(l);
+        Map<Month, List<Task>> map = list.stream().collect(Collectors.groupingBy(task -> task.getAssignedDate().getMonth()));
+        ArrayList<MonthlyPerformanceDTO> arrayList = new ArrayList<MonthlyPerformanceDTO>();
+        for (Map.Entry<Month, List<Task>> entry : map.entrySet()) {
+            Month month = entry.getKey();
+            List<Task> list2 = entry.getValue();
+            int n = 0;
+            for (Task task2 : list2) {
+                if (!"COMPLETED".equalsIgnoreCase(task2.getStatus())) continue;
+                long l2 = ChronoUnit.DAYS.between(task2.getDueDate(), task2.getAssignedDate());
+                if (l2 <= 0L) {
+                    n += 10;
+                    continue;
+                }
+                if (l2 == 1L) {
+                    n += 7;
+                    continue;
+                }
+                n += 5;
+            }
+            int n2 = list2.isEmpty() ? 0 : n / list2.size();
+            MonthlyPerformanceDTO object2 = new MonthlyPerformanceDTO();
+            object2.setMonth(month.toString());
+            object2.setHigh(Math.min(100, n2 + 20));
+            object2.setAverage(n2);
+            object2.setLow(Math.max(0, n2 - 10));
+            arrayList.add(object2);
+        }
+        return arrayList;
+    }
+
+    public PerformanceDto getPerformanceByUserId(Long l) {
+        double d;
+        Users users = (Users)this.userRepo.findById(l).orElseThrow(() -> new RuntimeException("User not found with id: " + l));
+        List<Task> list = this.taskRepo.findByAssignedToId(l);
+        int n = list.size();
+        int n2 = (int)list.stream().filter(Task::isCompleted).count();
+        int n3 = (int)list.stream().filter(task -> "PENDING".equalsIgnoreCase(task.getStatus())).count();
+        int n4 = (int)list.stream().filter(task -> task.getDelayInDays() != null && task.getDelayInDays() > 0).count();
+        double d2 = list.stream().filter(task -> task.getRatingByTL() != null).mapToInt(Task::getRatingByTL).average().orElse(0.0);
+        double d3 = d = n == 0 ? 0.0 : (double)n2 / (double)n * 100.0;
+        String string = d2 >= 4.0 && d >= 80.0 ? "High" : (d2 >= 3.0 ? "Average" : "Low");
+        String string2 = list.stream().map(Task::getProjectId).filter(Objects::nonNull).map(project -> project.getPname()).findFirst().orElse("N/A");
+        String string3 = users.getRoles() != null && !users.getRoles().isEmpty() ? users.getRoles().stream().findFirst().map(role -> role.getName()).orElse("N/A") : "N/A";
+        List<String> list2 = list.stream().map(Task::getReviewByTL).filter(Objects::nonNull).distinct().toList();
+        List<Integer> list3 = list.stream().map(Task::getRatingByTL).filter(Objects::nonNull).toList();
+        PerformanceDto performanceDto = new PerformanceDto();
+        performanceDto.setUserId(users.getId());
+        performanceDto.setFirstname(users.getFirstname() + " " + users.getLastname());
+        performanceDto.setRole(string3);
+        performanceDto.setProjectName(string2);
+        performanceDto.setTotalTasks(n);
+        performanceDto.setCompletedTasks(n2);
+        performanceDto.setPendingTasks(n3);
+        performanceDto.setDelayedTasks(n4);
+        performanceDto.setPerformancePercent(d);
+        performanceDto.setAverageRating(d2);
+        performanceDto.setPerformanceLevel(string);
+        performanceDto.setReviews(list2);
+        performanceDto.setRatings(list3);
+        return performanceDto;
+    }
+
+    public List<PerformanceDto> getAllEmployeePerformances() {
+        List list = this.userRepo.findAll();
+        return list.stream().map(users -> {
+            double d;
+            List<Task> list = this.taskRepo.findByAssignedToId(users.getId());
+            int n = list.size();
+            int n2 = (int)list.stream().filter(task -> "VERIFIED".equalsIgnoreCase(task.getStatus())).count();
+            int n3 = (int)list.stream().filter(task -> "PENDING".equalsIgnoreCase(task.getStatus())).count();
+            int n4 = (int)list.stream().filter(task -> task.getDelayInDays() != null && task.getDelayInDays() > 0).count();
+            List<Double> list2 = list.stream().filter(task -> "VERIFIED".equalsIgnoreCase(task.getStatus())).map(task -> {
+                Boolean bl;
+                double d = 5.0;
+                if (task.getDelayInDays() != null && task.getDelayInDays() > 0) {
+                    d -= Math.min(2.0, (double)task.getDelayInDays().intValue() * 0.5);
+                }
+                Integer n = task.getEstimatedHours();
+                Integer n2 = task.getActualHours();
+                if (n != null && n2 != null && n > 0) {
+                    if (n2 > n) {
+                        double d2 = (double)(n2 - n) / (double)n.intValue();
+                        d -= Math.min(2.0, d2 * 2.0);
+                    } else if (n2 < n) {
+                        d += 0.5;
+                    }
+                }
+                if ((bl = Boolean.valueOf(task.isAccepted())) != null && !bl.booleanValue()) {
+                    d -= 2.0;
+                }
+                return Math.max(0.0, Math.min(5.0, d));
+            }).toList();
+            double d2 = list2.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+            double d3 = d = n == 0 ? 0.0 : (double)n2 / (double)n * 100.0;
+            String string = d2 >= 4.0 && d >= 80.0 ? "High" : (d2 >= 3.0 ? "Average" : "Low");
+            String string2 = list.stream().map(Task::getProjectId).filter(Objects::nonNull).map(Project::getPname).findFirst().orElse("N/A");
+            String string3 = users.getRoles() != null && !users.getRoles().isEmpty() ? users.getRoles().stream().findFirst().map(Role::getName).orElse("N/A") : "N/A";
+            List<String> list3 = list.stream().filter(task -> "VERIFIED".equalsIgnoreCase(task.getStatus())).map(Task::getReviewByTL).filter(Objects::nonNull).distinct().toList();
+            PerformanceDto performanceDto = new PerformanceDto();
+            performanceDto.setUserId(users.getId());
+            performanceDto.setFirstname(users.getFirstname() + " " + users.getLastname());
+            performanceDto.setRole(string3);
+            performanceDto.setProjectName(string2);
+            performanceDto.setTotalTasks(n);
+            performanceDto.setCompletedTasks(n2);
+            performanceDto.setPendingTasks(n3);
+            performanceDto.setDelayedTasks(n4);
+            performanceDto.setPerformancePercent(d);
+            performanceDto.setAverageRating(d2);
+            performanceDto.setPerformanceLevel(string);
+            performanceDto.setReviews(list3);
+            performanceDto.setRatings(list2.stream().map(Double::intValue).toList());
+            return performanceDto;
+        }).toList();
+    }
+
+    public List<BestEmployeeDTO> getTopEmployeesOfWeek(int n) {
+        LocalDate localDate = LocalDate.now();
+        LocalDate localDate2 = localDate.with(DayOfWeek.MONDAY);
+        LocalDate localDate3 = localDate.with(DayOfWeek.SUNDAY);
+        List list = this.userRepo.findAll();
+        return list.stream().map(users -> {
+            List<Task> list = this.taskRepo.findByAssignedToId(users.getId()).stream().filter(task -> "COMPLETED".equalsIgnoreCase(task.getStatus())).filter(task -> task.getCompletedOn() != null && !task.getCompletedOn().toLocalDate().isBefore(localDate2) && !task.getCompletedOn().toLocalDate().isAfter(localDate3)).toList();
+            long l = list.stream().filter(task -> task.getAcceptedOn() != null && task.getCompletedOn() != null).mapToLong(task -> Duration.between(task.getAcceptedOn(), task.getCompletedOn()).toHours()).sum();
+            return new BestEmployeeDTO(users.getFirstname() + " " + users.getLastname(), list.size(), users.getProfilePath(), l);
+        }).filter(bestEmployeeDTO -> bestEmployeeDTO.getCompletedTasks() > 0).sorted(Comparator.comparingInt(BestEmployeeDTO::getCompletedTasks).reversed().thenComparing(Comparator.comparingLong(BestEmployeeDTO::getTotalHours).reversed())).limit(n).toList();
+    }
+}

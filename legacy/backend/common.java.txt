@@ -1,0 +1,2827 @@
+// ===== com/sarg/CRM/Configuration/ApplicationConfig.java =====
+package com.sarg.CRM.Configuration;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.Module;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.security.KeyManagementException;
+import java.security.KeyStoreException;
+import java.security.NoSuchAlgorithmException;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.SSLContext;
+import org.apache.hc.client5.http.classic.HttpClient;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.io.HttpClientConnectionManager;
+import org.apache.hc.client5.http.socket.LayeredConnectionSocketFactory;
+import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
+import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactory;
+import org.apache.hc.client5.http.ssl.TrustSelfSignedStrategy;
+import org.apache.hc.core5.ssl.SSLContextBuilder;
+import org.apache.hc.core5.ssl.TrustStrategy;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.BufferingClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
+import org.springframework.web.client.RestTemplate;
+
+@Configuration
+public class ApplicationConfig {
+    @Bean
+    public RestTemplate restTemplate() throws KeyStoreException, NoSuchAlgorithmException, KeyManagementException {
+        SSLContext sslContext = SSLContextBuilder.create().loadTrustMaterial((TrustStrategy)new TrustSelfSignedStrategy()).build();
+        SSLConnectionSocketFactory sslSocketFactory = new SSLConnectionSocketFactory(sslContext, (HostnameVerifier)NoopHostnameVerifier.INSTANCE);
+        PoolingHttpClientConnectionManager connectionManager = PoolingHttpClientConnectionManagerBuilder.create().setSSLSocketFactory((LayeredConnectionSocketFactory)sslSocketFactory).build();
+        CloseableHttpClient httpClient = HttpClients.custom().setConnectionManager((HttpClientConnectionManager)connectionManager).build();
+        HttpComponentsClientHttpRequestFactory factory = new HttpComponentsClientHttpRequestFactory();
+        factory.setHttpClient((HttpClient)httpClient);
+        factory.setConnectTimeout(900000);
+        factory.setReadTimeout(900000);
+        BufferingClientHttpRequestFactory bufferingFactory = new BufferingClientHttpRequestFactory((ClientHttpRequestFactory)factory);
+        RestTemplate restTemplate = new RestTemplate((ClientHttpRequestFactory)bufferingFactory);
+        return restTemplate;
+    }
+
+    @Bean
+    public ObjectMapper objectMapper() {
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.registerModule((Module)new JavaTimeModule());
+        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        mapper.configure(DeserializationFeature.ACCEPT_EMPTY_STRING_AS_NULL_OBJECT, true);
+        mapper.configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true);
+        return mapper;
+    }
+}
+
+// ===== com/sarg/CRM/Configuration/DataSeeder.java =====
+package com.sarg.CRM.Configuration;
+
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.RoleRepo;
+import com.sarg.CRM.Repository.UserRepo;
+import java.util.HashSet;
+import java.util.Set;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+@Configuration
+public class DataSeeder {
+    @Bean
+    CommandLineRunner seedData(RoleRepo roleRepository, UserRepo userRepository, PasswordEncoder passwordEncoder) {
+        return args -> {
+            Role adminRole = this.ensureRole(roleRepository, "Admin", "admin access Only On Profile and all status");
+            this.ensureRole(roleRepository, "HR", "HR access Only On Profile and all status");
+            this.ensureRole(roleRepository, "TeamLeader", "Team Leader access Only On Profile and all status");
+            this.ensureRole(roleRepository, "Employee", "Employee access Only On Profile and all status");
+            this.ensureRole(roleRepository, "ProjectManager", "ProjectManager access Only On Profile and all status");
+            Users admin = userRepository.findByUsername("employee.test").orElse(new Users());
+            admin.setUsername("employee.test");
+            admin.setEmail("user@example.com");
+            String adminPassword = System.getenv("ADMIN_PASSWORD");
+            if (adminPassword != null && !adminPassword.isBlank()) {
+                admin.setPassword(passwordEncoder.encode((CharSequence)adminPassword));
+            }
+            admin.setFirstname("Admin");
+            admin.setLastname("User");
+            admin.setActive(true);
+            if (admin.getRoles() == null || admin.getRoles().isEmpty()) {
+                admin.setRoles(new HashSet<Role>(Set.of(adminRole)));
+            }
+            userRepository.save(admin);
+            System.out.println("\u2705 Admin user ensured: username=employee.test");
+        };
+    }
+
+    private Role ensureRole(RoleRepo roleRepository, String name, String description) {
+        return roleRepository.findByName(name).orElseGet(() -> {
+            Role r = (Role)roleRepository.save(new Role(null, name, description));
+            System.out.println("\u2705 Role seeded: " + name);
+            return r;
+        });
+    }
+}
+
+// ===== com/sarg/CRM/Configuration/JacksonConfig.java =====
+package com.sarg.CRM.Configuration;
+
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.Module;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.fasterxml.jackson.datatype.jsr310.ser.LocalDateTimeSerializer;
+import java.time.format.DateTimeFormatter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class JacksonConfig {
+    public static final String DATETIME_FORMAT = "yyyy-MM-dd HH:mm:ss";
+    public static final LocalDateTimeSerializer LOCAL_DATETIME_SERIALIZER = new LocalDateTimeSerializer(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+
+    @Bean
+    public ObjectMapper objectMapper() {
+        ObjectMapper mapper = new ObjectMapper();
+        JavaTimeModule module = new JavaTimeModule();
+        module.addSerializer((JsonSerializer)LOCAL_DATETIME_SERIALIZER);
+        mapper.registerModule((Module)module);
+        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        return mapper;
+    }
+}
+
+// ===== com/sarg/CRM/Configuration/JacksonCustomizer.java =====
+package com.sarg.CRM.Configuration;
+
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.Module;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.fasterxml.jackson.datatype.jsr310.ser.LocalDateTimeSerializer;
+import jakarta.annotation.PostConstruct;
+import java.time.format.DateTimeFormatter;
+import org.springframework.stereotype.Component;
+
+@Component
+public class JacksonCustomizer {
+    private final ObjectMapper objectMapper;
+    public static final String DATETIME_FORMAT = "yyyy-MM-dd HH:mm:ss";
+    public static final LocalDateTimeSerializer LOCAL_DATETIME_SERIALIZER = new LocalDateTimeSerializer(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+
+    public JacksonCustomizer(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
+
+    @PostConstruct
+    public void customize() {
+        JavaTimeModule module = new JavaTimeModule();
+        module.addSerializer((JsonSerializer)LOCAL_DATETIME_SERIALIZER);
+        this.objectMapper.registerModule((Module)module);
+        this.objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    }
+}
+
+// ===== com/sarg/CRM/Configuration/SwaggerConfig.java =====
+package com.sarg.CRM.Configuration;
+
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.info.Info;
+import org.springdoc.core.models.GroupedOpenApi;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class SwaggerConfig {
+    @Bean
+    public OpenAPI customOpenAPI() {
+        return new OpenAPI().info(new Info().title("CRM Project API Documentation").version("1.0").description("In that document covered three modules such as Chat Box, Account, Sales and Marketing By Akshay"));
+    }
+
+    @Bean
+    public GroupedOpenApi moduleOneApi() {
+        return GroupedOpenApi.builder().group("Chat Box Module").pathsToMatch(new String[]{"/users/**", "/message/**", "/group/**"}).build();
+    }
+
+    @Bean
+    public GroupedOpenApi moduleTwoApi() {
+        return GroupedOpenApi.builder().group("Account Module").pathsToMatch(new String[]{"/employee/**", "/account/**", "/expenses/**", "/income/**", "/salary/**"}).build();
+    }
+
+    @Bean
+    public GroupedOpenApi moduleThreeApi() {
+        return GroupedOpenApi.builder().group("Sales and Marketing Module").pathsToMatch(new String[]{"/customer/**", "/lead/**", "/campaign/**"}).build();
+    }
+
+    @Bean
+    public GroupedOpenApi moduleFourApi() {
+        return GroupedOpenApi.builder().group("Hiring Module").pathsToMatch(new String[]{"/Sarg/api/candidates/**", "/interview-status/**", "/schedules/**"}).build();
+    }
+}
+
+// ===== com/sarg/CRM/Controller/CompanyEmployeeController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.CompanyEmployee;
+import com.sarg.CRM.Service.CompanyEmployeeService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/employee"})
+@Tag(name="Company Employees APIs", description="Create, Get/Read, Update, Delete Employees")
+public class CompanyEmployeeController {
+    @Autowired
+    private CompanyEmployeeService companyEmployeeService;
+
+    @PostMapping(value={"/create"})
+    public CompanyEmployee createEmployee(@RequestBody CompanyEmployee companyEmployee) {
+        return this.companyEmployeeService.createEmployee(companyEmployee);
+    }
+
+    @GetMapping(value={"/get-all"})
+    public List<CompanyEmployee> getAllEmployees() {
+        return this.companyEmployeeService.getAllEmployees();
+    }
+
+    @GetMapping(value={"{id}"})
+    public CompanyEmployee getEmployeeById(@PathVariable Long id) {
+        return this.companyEmployeeService.getEmployeeById(id);
+    }
+
+    @PutMapping(value={"/update/{id}"})
+    public ResponseEntity<CompanyEmployee> updateEmployee(@PathVariable Long id, @RequestBody CompanyEmployee employee) {
+        CompanyEmployee updatedEmployee = this.companyEmployeeService.updateEmployee(id, employee);
+        return ResponseEntity.ok((Object)updatedEmployee);
+    }
+
+    @DeleteMapping(value={"/delete/{id}"})
+    public String deleteEmployee(@PathVariable Long id) {
+        this.companyEmployeeService.deleteEmployee(id);
+        return "Employee deleted successfully";
+    }
+}
+
+// ===== com/sarg/CRM/Controller/EmployeeController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.LeaveRequestDto;
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Repository.UserRepository;
+import com.sarg.CRM.Service.LeaveService;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+@Controller
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/employee"})
+public class EmployeeController {
+    @Autowired
+    private LeaveService leaveService;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+
+    @PostMapping(value={"/apply-leave"})
+    public ResponseEntity<String> applyLeave(@RequestBody LeaveRequestDto dto) {
+        return this.leaveService.applyLeave(dto);
+    }
+
+    public UserRepository getUserRepository() {
+        return this.userRepository;
+    }
+
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
+
+    @GetMapping(value={"/leaves/{userId}"})
+    public ResponseEntity<?> getAllLeaves(@PathVariable Long userId) {
+        Optional userOpt = this.userRepo.findById(userId);
+        if (!userOpt.isPresent()) {
+            return ResponseEntity.status((int)404).body((Object)"Employee Not Found");
+        }
+        Users user = (Users)userOpt.get();
+        HashMap<String, Object> balance = new HashMap<String, Object>();
+        balance.put("userId", user.getId());
+        balance.put("firstname", user.getFirstname());
+        balance.put("lastname", user.getLastname());
+        balance.put("totalLeaves", user.getTotallevaes());
+        balance.put("takenLeaves", user.getTakenleaves());
+        balance.put("balanceLeaves", user.getBalanceleave());
+        return ResponseEntity.ok(balance);
+    }
+
+    @GetMapping(value={"/leave-balance/{userId}"})
+    public ResponseEntity<?> getLeaveBalance(@PathVariable Long userId) {
+        Optional userOpt = this.userRepo.findById(userId);
+        if (!userOpt.isPresent()) {
+            return ResponseEntity.status((int)404).body((Object)"Employee Not Found");
+        }
+        Users user = (Users)userOpt.get();
+        HashMap<String, Number> balance = new HashMap<String, Number>();
+        balance.put("userId", user.getId());
+        balance.put("totalLeaves", user.getTotallevaes());
+        balance.put("takenLeaves", user.getTakenleaves());
+        balance.put("balanceLeaves", user.getBalanceleave());
+        return ResponseEntity.ok(balance);
+    }
+
+    public LeaveService getLeaveService() {
+        return this.leaveService;
+    }
+
+    public void setLeaveService(LeaveService leaveService) {
+        this.leaveService = leaveService;
+    }
+
+    @GetMapping(value={"/profile/{userId}"})
+    public ResponseEntity<?> getEmployeeProfile(@PathVariable Long userId) {
+        Optional userOpt = this.userRepo.findById(userId);
+        if (!userOpt.isPresent()) {
+            return ResponseEntity.status((int)404).body((Object)"Employee Not Found");
+        }
+        Users user = (Users)userOpt.get();
+        HashMap<String, Object> profile = new HashMap<String, Object>();
+        profile.put("userId", user.getId());
+        profile.put("firstname", user.getFirstname());
+        profile.put("lastname", user.getLastname());
+        profile.put("email", user.getEmail());
+        profile.put("totalLeaves", user.getTotallevaes());
+        profile.put("takenLeaves", user.getTakenleaves());
+        profile.put("balanceLeaves", user.getBalanceleave());
+        return ResponseEntity.ok(profile);
+    }
+
+    @GetMapping(value={"/leave-count/{userId}/{month}/{year}"})
+    public ResponseEntity<?> getLeaveCountByType(@PathVariable Long userId, @PathVariable int month, @PathVariable int year) {
+        Map<String, Object> response = this.leaveService.getMonthlyLeaveCountsRaw(userId, month, year);
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping(value={"/leaves/notifications/{userId}"})
+    public ResponseEntity<?> getLeaveNotifications(@PathVariable Long userId) {
+        List<LeaveRequest> leaves = this.leaveRequestRepository.findByUserId(userId);
+        List notifications = leaves.stream().filter(leave -> leave.getNotificationMessage() != null && leave.isSeenByEmployee() == false).map(leave -> {
+            HashMap<String, Object> map = new HashMap<String, Object>();
+            map.put("leaveId", leave.getLeaveId());
+            map.put("notification", leave.getNotificationMessage());
+            return map;
+        }).collect(Collectors.toList());
+        return ResponseEntity.ok(notifications);
+    }
+
+    @PutMapping(value={"/leaves/notifications/seen/{leaveId}"})
+    public ResponseEntity<String> markNotificationAsSeen(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        leave.setSeenByEmployee(true);
+        this.leaveRequestRepository.save(leave);
+        return ResponseEntity.ok((Object)"Notification marked as seen");
+    }
+
+    @GetMapping(value={"/leaves/summary/{userId}"})
+    public ResponseEntity<?> getMonthlyAndYearlyLeaveSummary(@PathVariable Long userId, @RequestParam(required=false) Integer month, @RequestParam(required=false) Integer year) {
+        Optional userOpt = this.userRepo.findById(userId);
+        if (!userOpt.isPresent()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"User not found");
+        }
+        Users user = (Users)userOpt.get();
+        List<LeaveRequest> allLeaves = this.leaveRequestRepository.findByUserIdAndStatus(userId, "APPROVED");
+        if (month != null && year != null) {
+            allLeaves = allLeaves.stream().filter(lr -> lr.getFromDate().getMonthValue() == month.intValue() && lr.getFromDate().getYear() == year.intValue()).collect(Collectors.toList());
+        } else if (year != null) {
+            allLeaves = allLeaves.stream().filter(lr -> lr.getFromDate().getYear() == year.intValue()).collect(Collectors.toList());
+        }
+        ArrayList leaveData = new ArrayList();
+        int totalLeaveDays = 0;
+        for (LeaveRequest leave : allLeaves) {
+            LinkedHashMap<String, Object> map = new LinkedHashMap<String, Object>();
+            map.put("fromDate", leave.getFromDate());
+            map.put("toDate", leave.getToDate());
+            map.put("reason", leave.getReason());
+            map.put("leaveDays", leave.getLeaveDays());
+            map.put("Applied Date", leave.getAppliedOn());
+            map.put("leavePaymentType", leave.getLeavePaymentType());
+            totalLeaveDays += leave.getLeaveDays() != null ? leave.getLeaveDays() : 0;
+            leaveData.add(map);
+        }
+        HashMap<String, Object> response = new HashMap<String, Object>();
+        response.put("userId", user.getId());
+        response.put("name", user.getFirstname() + " " + user.getLastname());
+        response.put("totalLeavesAllowed", user.getTotallevaes());
+        response.put("totalLeavesTaken", totalLeaveDays);
+        response.put("balanceLeaves", user.getBalanceleave());
+        response.put("leaveDetails", leaveData);
+        String summaryMessage = "Hello " + user.getFirstname() + " " + user.getLastname() + " Your Leave Summary  for this " + user.getId() + " User ID is Total Allowed " + user.getTotallevaes() + " leaves Taken " + totalLeaveDays + " leaves Balance " + user.getBalanceleave() + " leaves.";
+        response.put("message", summaryMessage);
+        return ResponseEntity.ok(response);
+    }
+}
+
+// ===== com/sarg/CRM/Controller/HomeController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.FinancialSummaryDTO;
+import com.sarg.CRM.Service.BankStatementParserServ;
+import com.sarg.CRM.Service.TransactionServ;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@CrossOrigin(value={"*"})
+@RestController
+@RequestMapping(value={"/Sarg/api/user/file"})
+public class HomeController {
+    @Autowired
+    private BankStatementParserServ bankStatementParserServ;
+    @Autowired
+    private TransactionServ transactionServ;
+    private static Logger log = LoggerFactory.getLogger(HomeController.class);
+
+    @PostMapping(value={"/upload"})
+    public ResponseEntity<Map<String, Integer>> uploadBankStatement(@RequestParam(value="file") MultipartFile file, @RequestParam(value="password", required=false) String password) {
+        try {
+            Map<String, Integer> result = this.bankStatementParserServ.parsePasswordProtectedStatement(file, password);
+            return ResponseEntity.ok(result);
+        }
+        catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", -1));
+        }
+        catch (Exception e) {
+            log.error("\u274c Error parsing bank statement", (Throwable)e);
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", -2));
+        }
+    }
+
+    @GetMapping(value={"/summary"})
+    public List<FinancialSummaryDTO> getFinancialSummary() {
+        return this.transactionServ.getYearlyFinancialSummary();
+    }
+
+    @GetMapping(value={"/summary/{year}"})
+    public FinancialSummaryDTO getSummaryByYear(@PathVariable int year) {
+        return this.transactionServ.getFinancialSummaryByYear(year);
+    }
+}
+
+// ===== com/sarg/CRM/Controller/HrController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.LeaveRequestDto;
+import com.sarg.CRM.DTO.LeaveRequestResponseDto;
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.LeaveService;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/hr"})
+public class HrController {
+    @Autowired
+    private LeaveService leaveService;
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+    @Autowired
+    private UserRepo userRepo;
+
+    @GetMapping(value={"/hr/notifications"})
+    public ResponseEntity<Map<String, Object>> getUnseenForHR() {
+        List<LeaveRequest> pendingForHR = this.leaveRequestRepository.findBySeenByTLTrueAndSeenByHRFalse();
+        LocalDateTime now = LocalDateTime.now();
+        List<LeaveRequest> expired = pendingForHR.stream().filter(leave -> leave.getAppliedOn().isBefore(now.minusHours(24L))).toList();
+        if (!expired.isEmpty()) {
+            this.leaveRequestRepository.deleteAll(expired);
+            pendingForHR.removeAll(expired);
+        }
+        HashMap<String, Object> response = new HashMap<String, Object>();
+        if (pendingForHR.isEmpty()) {
+            response.put("message", "No pending requests for HR.");
+            response.put("data", Collections.emptyList());
+        } else {
+            List<LeaveRequestResponseDto> dtoList = pendingForHR.stream().map(this.leaveService::mapToDto).toList();
+            response.put("message", "You have " + dtoList.size() + " new leave notification(s).");
+            response.put("data", dtoList);
+        }
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping(value={"/leave-requests"})
+    public ResponseEntity<?> getAllLeaveRequests() {
+        List<LeaveRequestResponseDto> list = this.leaveService.getAllLeaveRequests().stream().map(this.leaveService::mapToDto).toList();
+        if (list.isEmpty()) {
+            HashMap<String, String> response = new HashMap<String, String>();
+            response.put("message", "No leave requests found");
+            return ResponseEntity.ok(response);
+        }
+        return ResponseEntity.ok(list);
+    }
+
+    @PutMapping(value={"/mark-seen/{leaveId}"})
+    public ResponseEntity<?> markLeaveAsSeenByHR(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Leave request not found.");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        leave.setSeenByHR(true);
+        this.leaveRequestRepository.save(leave);
+        return ResponseEntity.ok((Object)"Leave marked as seen by HR.");
+    }
+
+    @PutMapping(value={"/update-status/{leaveId}"})
+    public ResponseEntity<?> updateLeaveStatus(@PathVariable Long leaveId, @RequestParam String status) {
+        if (!status.equalsIgnoreCase("Approved") && !status.equalsIgnoreCase("Rejected")) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Status must be 'Approved' or 'Rejected'.");
+        }
+        String result = this.leaveService.updateLeaveStatus(leaveId, status);
+        if (result.equals("Leave request not found")) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)result);
+        }
+        if (result.equals("Employee email is missing")) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)result);
+        }
+        return ResponseEntity.ok((Object)result);
+    }
+
+    @GetMapping(value={"/leave-requests/{userId}"})
+    public ResponseEntity<?> getLeaveHistory(@PathVariable String userId) {
+        try {
+            Long id = Long.parseLong(userId);
+            if (!this.userRepo.existsById(id)) {
+                return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"User ID not found.");
+            }
+            List<LeaveRequestResponseDto> history = this.leaveService.getLeavesForEmployee(id).stream().map(this.leaveService::mapToDto).toList();
+            return ResponseEntity.ok(history);
+        }
+        catch (NumberFormatException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Invalid userId format.");
+        }
+    }
+
+    @GetMapping(value={"/leaves/by-date"})
+    public ResponseEntity<?> getLeavesByDate(@RequestParam(value="date") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date) {
+        List<LeaveRequest> leaves = this.leaveRequestRepository.findByFromDateLessThanEqualAndToDateGreaterThanEqual(date, date);
+        if (leaves.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)("No leave records found for date: " + String.valueOf(date)));
+        }
+        return ResponseEntity.ok(leaves.stream().map(this.leaveService::mapToDto).toList());
+    }
+
+    @GetMapping(value={"/leaves/by-month"})
+    public ResponseEntity<?> getLeavesByMonthAndYear(@RequestParam int month, @RequestParam int year) {
+        if (month < 1 || month > 12) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Month must be between 1 and 12.");
+        }
+        if (year < 2000 || year > LocalDate.now().getYear()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Invalid year.");
+        }
+        List<LeaveRequestResponseDto> leaves = this.leaveService.getLeavesByMonthAndYear(month, year);
+        if (leaves.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)("No leave data found for month " + month + ", year " + year));
+        }
+        return ResponseEntity.ok(leaves);
+    }
+
+    @GetMapping(value={"/leaves/by-year"})
+    public ResponseEntity<?> getLeavesByYear(@RequestParam int year) {
+        if (year < 2000 || year > LocalDate.now().getYear()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Invalid year.");
+        }
+        List<LeaveRequestResponseDto> leaves = this.leaveService.getLeavesByYear(year);
+        if (leaves.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)("No leave records found for year " + year));
+        }
+        return ResponseEntity.ok(leaves);
+    }
+
+    @GetMapping(value={"/approved/month"})
+    public ResponseEntity<List<Map<String, Object>>> getApprovedLeavesByMonthAndYear(@RequestParam int month, @RequestParam int year) {
+        List<LeaveRequest> leaves = this.leaveService.getApprovedLeavesByMonthAndYear(month, year);
+        List<Map> filteredLeaves = leaves.stream().map(leave -> {
+            LinkedHashMap<String, Object> map = new LinkedHashMap<String, Object>();
+            map.put("userId", leave.getUser().getId());
+            map.put("leaveId", leave.getLeaveId());
+            map.put("leaveType", leave.getLeaveType());
+            map.put("fromDate", leave.getFromDate());
+            map.put("toDate", leave.getToDate());
+            map.put("reason", leave.getReason());
+            map.put("status", leave.getStatus());
+            map.put("firstname", leave.getFirstname());
+            map.put("lastname", leave.getLastname());
+            map.put("appliedOn", leave.getAppliedOn());
+            return map;
+        }).toList();
+        return ResponseEntity.ok(filteredLeaves);
+    }
+
+    @GetMapping(value={"/approved/year"})
+    public ResponseEntity<List<LeaveRequest>> getApprovedLeavesByYear(@RequestParam int year) {
+        List<LeaveRequest> leaves = this.leaveService.getApprovedLeavesByYear(year);
+        List<Map> filteredLeaves = leaves.stream().map(leave -> {
+            LinkedHashMap<String, Object> map = new LinkedHashMap<String, Object>();
+            map.put("userId", leave.getUser().getId());
+            map.put("leaveId", leave.getLeaveId());
+            map.put("leaveType", leave.getLeaveType());
+            map.put("fromDate", leave.getFromDate());
+            map.put("toDate", leave.getToDate());
+            map.put("reason", leave.getReason());
+            map.put("status", leave.getStatus());
+            map.put("firstname", leave.getFirstname());
+            map.put("lastname", leave.getLastname());
+            map.put("appliedOn", leave.getAppliedOn());
+            return map;
+        }).toList();
+        return ResponseEntity.ok(leaves);
+    }
+
+    @GetMapping(value={"/leaves/by-user-month"})
+    public ResponseEntity<?> getLeavesByUserAndMonth(@RequestParam Long userId, @RequestParam int month, @RequestParam int year) {
+        if (!this.userRepo.existsById(userId)) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)("User with ID " + userId + " not found."));
+        }
+        if (month < 1 || month > 12) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Month must be between 1 and 12.");
+        }
+        if (year < 2000 || year > LocalDate.now().getYear()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Invalid year.");
+        }
+        List<LeaveRequestResponseDto> leaves = this.leaveService.getLeavesByUserAndMonth(userId, month, year);
+        if (leaves.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)("No leave data found for user in month " + month + ", year " + year));
+        }
+        return ResponseEntity.ok(leaves);
+    }
+
+    @PostMapping(value={"/apply-leave"})
+    public ResponseEntity<String> applyLeaveByHR(@RequestBody LeaveRequestDto dto) {
+        return this.leaveService.applyLeaveByHR(dto);
+    }
+
+    @GetMapping(value={"/hr/leave-notifications"})
+    public ResponseEntity<List<LeaveRequest>> getLeaveNotificationsForHR() {
+        List<LeaveRequest> responses = this.leaveRequestRepository.findByRequestedByRoleAndSeenByHRFalse("HR");
+        return ResponseEntity.ok(responses);
+    }
+
+    @PutMapping(value={"/hr/seen/{leaveId}"})
+    public ResponseEntity<String> markHRLeaveAsSeen(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        leave.setSeenByHR(true);
+        this.leaveRequestRepository.save(leave);
+        return ResponseEntity.ok((Object)"Marked as seen by HR");
+    }
+
+    @GetMapping(value={"/leaves/hr-notifications/{userId}"})
+    public ResponseEntity<?> getHRLeaveNotifications(@PathVariable Long userId) {
+        List<LeaveRequest> hrLeaves = this.leaveRequestRepository.findByUserIdAndRequestedByRole(userId, "HR");
+        List notifications = hrLeaves.stream().filter(leave -> leave.getHrNotificationMessage() != null || !leave.isSeenByHR()).map(leave -> {
+            HashMap<String, Object> map = new HashMap<String, Object>();
+            map.put("leaveId", leave.getLeaveId());
+            map.put("notification", leave.getHrNotificationMessage());
+            return map;
+        }).collect(Collectors.toList());
+        return ResponseEntity.ok(notifications);
+    }
+
+    @PutMapping(value={"/leaves/hr-notifications/seen/{leaveId}"})
+    public ResponseEntity<String> markHRNotificationAsSeen(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        leave.setSeenByHR(true);
+        this.leaveRequestRepository.save(leave);
+        return ResponseEntity.ok((Object)"HR notification marked as seen");
+    }
+
+    @GetMapping(value={"/hr/leaves/pending"})
+    public ResponseEntity<List<LeaveRequest>> getPendingLeavesForHR() {
+        List<LeaveRequest> pendingLeaves = this.leaveRequestRepository.findByActiveForHRTrue();
+        return ResponseEntity.ok(pendingLeaves);
+    }
+
+    @PutMapping(value={"/hr/leave/reactivate/{leaveId}"})
+    public ResponseEntity<String> reactivateLeaveForHR(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isPresent()) {
+            LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+            leave.setActiveForHR(true);
+            this.leaveRequestRepository.save(leave);
+            return ResponseEntity.ok((Object)"Leave reactivated for HR");
+        }
+        return ResponseEntity.status((int)404).body((Object)"Leave not found");
+    }
+}
+
+// ===== com/sarg/CRM/Controller/TeamDataController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.UserRepo;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/work/data"})
+public class TeamDataController {
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private JdbcTemplate db;
+    private volatile boolean ready;
+
+    private void ready() {
+        if (this.ready) {
+            return;
+        }
+        this.db.execute("CREATE TABLE IF NOT EXISTS sarg_data_field (pos INT PRIMARY KEY, label VARCHAR(40) NOT NULL)");
+        this.db.execute("CREATE TABLE IF NOT EXISTS sarg_data (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, created_at BIGINT NOT NULL)");
+        this.db.execute("CREATE TABLE IF NOT EXISTS sarg_data_value (data_id BIGINT NOT NULL, pos INT NOT NULL, label VARCHAR(40) NOT NULL, val VARCHAR(500) NOT NULL, PRIMARY KEY (data_id, pos))");
+        this.db.execute("CREATE TABLE IF NOT EXISTS sarg_data_share (data_id BIGINT NOT NULL, user_id BIGINT NOT NULL, PRIMARY KEY (data_id, user_id))");
+        this.db.execute("CREATE TABLE IF NOT EXISTS sarg_field_team (user_id BIGINT PRIMARY KEY)");
+        if ((Integer)this.db.queryForObject("SELECT COUNT(*) FROM sarg_data_field", Integer.class) == 0) {
+            String[] stringArray = new String[]{"Customer Name", "Phone", "Area / Address", "Requirement", "Status", "Notes"};
+            for (int i = 0; i < stringArray.length; ++i) {
+                this.db.update("INSERT INTO sarg_data_field VALUES (?, ?)", new Object[]{i, stringArray[i]});
+            }
+        }
+        this.ready = true;
+    }
+
+    @GetMapping
+    public ResponseEntity<Object> list(Authentication authentication) {
+        Object object2;
+        Users users = this.me(authentication);
+        if (users == null) {
+            return TeamDataController.reply(401, "Please log in again");
+        }
+        this.ready();
+        boolean bl = TeamDataController.manager(users);
+        HashMap<Long, String> hashMap = new HashMap<Long, String>();
+        ArrayList<Map<String, Boolean>> arrayList = new ArrayList<Map<String, Boolean>>();
+        HashSet hashSet = new HashSet(this.db.queryForList("SELECT user_id FROM sarg_field_team", Long.class));
+        for (Object object2 : this.userRepo.findAll()) {
+            long l = ((Users)object2).getId();
+            hashMap.put(l, TeamDataController.name((Users)object2));
+            if (!bl || TeamDataController.manager((Users)object2) || Boolean.FALSE.equals(((Users)object2).getActive())) continue;
+            arrayList.add(Map.of("id", l, "name", TeamDataController.name((Users)object2), "field", hashSet.contains(l)));
+        }
+        String string = "SELECT id, user_id, created_at FROM sarg_data";
+        object2 = bl ? this.db.queryForList((String)string + " ORDER BY id DESC LIMIT 500") : this.db.queryForList((String)string + " WHERE user_id = ? OR id IN (SELECT data_id FROM sarg_data_share WHERE user_id IN (0, ?)) ORDER BY id DESC LIMIT 500", new Object[]{(long)users.getId(), (long)users.getId()});
+        ArrayList<Object> arrayList2 = new ArrayList<Object>();
+        Object object3 = object2.iterator();
+        while (object3.hasNext()) {
+            Map map = (Map)object3.next();
+            long l = ((Number)map.get("id")).longValue();
+            long l2 = ((Number)map.get("user_id")).longValue();
+            ArrayList<List<String>> arrayList3 = new ArrayList<List<String>>();
+            for (Map map2 : this.db.queryForList("SELECT label, val FROM sarg_data_value WHERE data_id = ? ORDER BY pos", new Object[]{l})) {
+                arrayList3.add(List.of(String.valueOf(map2.get("label")), String.valueOf(map2.get("val"))));
+            }
+            HashMap hashMap2 = new HashMap();
+            hashMap2.put("id", l);
+            hashMap2.put("by", hashMap.getOrDefault(l2, "Employee"));
+            hashMap2.put("at", map.get("created_at"));
+            hashMap2.put("values", arrayList3);
+            hashMap2.put("shared", bl ? this.db.queryForList("SELECT user_id FROM sarg_data_share WHERE data_id = ?", Long.class, new Object[]{l}) : List.of());
+            arrayList2.add(hashMap2);
+        }
+        object3 = new HashMap();
+        object3.put("manager", bl);
+        object3.put("field", !bl && hashSet.contains((long)users.getId()));
+        object3.put("fields", this.fieldNames());
+        object3.put("rows", arrayList2);
+        object3.put("team", arrayList);
+        return ResponseEntity.ok((Object)object3);
+    }
+
+    @PostMapping
+    public ResponseEntity<Object> add(Authentication authentication, @RequestBody Map<String, Object> map) {
+        Users users = this.me(authentication);
+        if (users == null) {
+            return TeamDataController.reply(401, "Please log in again");
+        }
+        this.ready();
+        List<String> list = TeamDataController.texts(map.get("values"));
+        List<String> list2 = this.fieldNames();
+        if (list.size() != list2.size()) {
+            return TeamDataController.reply(409, "The form has changed. Please reopen it");
+        }
+        if (list.stream().allMatch(String::isEmpty)) {
+            return TeamDataController.reply(400, "Please fill the form");
+        }
+        if (list.stream().anyMatch(string -> string.length() > 500)) {
+            return TeamDataController.reply(400, "Each box allows up to 500 characters");
+        }
+        long l = System.currentTimeMillis();
+        long l2 = users.getId();
+        this.db.update("INSERT INTO sarg_data (user_id, created_at) VALUES (?, ?)", new Object[]{l2, l});
+        Long l3 = (Long)this.db.queryForObject("SELECT MAX(id) FROM sarg_data WHERE user_id = ? AND created_at = ?", Long.class, new Object[]{l2, l});
+        for (int i = 0; i < list2.size(); ++i) {
+            this.db.update("INSERT INTO sarg_data_value VALUES (?, ?, ?, ?)", new Object[]{l3, i, list2.get(i), list.get(i)});
+        }
+        return TeamDataController.reply(200, "Saved");
+    }
+
+    @PostMapping(value={"/setup"})
+    public ResponseEntity<Object> setup(Authentication authentication, @RequestBody Map<String, Object> map) {
+        Users users = this.me(authentication);
+        if (users == null || !TeamDataController.manager(users)) {
+            return TeamDataController.reply(403, "Only HR or Admin can do this");
+        }
+        this.ready();
+        List<String> list = TeamDataController.texts(map.get("fields")).stream().filter(string -> !string.isEmpty()).toList();
+        if (list.isEmpty() || list.size() > 15 || list.stream().anyMatch(string -> string.length() > 40)) {
+            return TeamDataController.reply(400, "Enter 1 to 15 fields, each up to 40 characters");
+        }
+        this.db.update("DELETE FROM sarg_data_field");
+        for (int i = 0; i < list.size(); ++i) {
+            this.db.update("INSERT INTO sarg_data_field VALUES (?, ?)", new Object[]{i, list.get(i)});
+        }
+        this.db.update("DELETE FROM sarg_field_team");
+        for (Long l : TeamDataController.ids(map.get("team"))) {
+            this.db.update("INSERT IGNORE INTO sarg_field_team VALUES (?)", new Object[]{l});
+        }
+        return TeamDataController.reply(200, "Saved");
+    }
+
+    @PostMapping(value={"/share"})
+    public ResponseEntity<Object> share(Authentication authentication, @RequestBody Map<String, Object> map) {
+        Users users = this.me(authentication);
+        if (users == null || !TeamDataController.manager(users)) {
+            return TeamDataController.reply(403, "Only HR or Admin can do this");
+        }
+        this.ready();
+        List<Long> list = TeamDataController.ids(map.get("users"));
+        for (Long l : TeamDataController.ids(map.get("ids"))) {
+            this.db.update("DELETE FROM sarg_data_share WHERE data_id = ?", new Object[]{l});
+            for (Long l2 : list) {
+                this.db.update("INSERT IGNORE INTO sarg_data_share VALUES (?, ?)", new Object[]{l, l2});
+            }
+        }
+        return TeamDataController.reply(200, list.isEmpty() ? "Sharing removed" : "Shared");
+    }
+
+    private Users me(Authentication authentication) {
+        return authentication == null ? null : (Users)this.userRepo.findByUsername(authentication.getName()).orElse(null);
+    }
+
+    private List<String> fieldNames() {
+        return this.db.queryForList("SELECT label FROM sarg_data_field ORDER BY pos", String.class);
+    }
+
+    private static List<String> texts(Object object) {
+        ArrayList<String> arrayList = new ArrayList<String>();
+        if (object instanceof List) {
+            List list = (List)object;
+            for (Object e : list) {
+                arrayList.add(e == null ? "" : e.toString().trim());
+            }
+        }
+        return arrayList;
+    }
+
+    private static List<Long> ids(Object object) {
+        ArrayList<Long> arrayList = new ArrayList<Long>();
+        for (String string : TeamDataController.texts(object)) {
+            if (!string.matches("[0-9]{1,18}")) continue;
+            arrayList.add(Long.valueOf(string));
+        }
+        return arrayList;
+    }
+
+    private static boolean manager(Users users) {
+        for (Role role : users.getRoles()) {
+            if (!"Admin".equalsIgnoreCase(role.getName()) && !"HR".equalsIgnoreCase(role.getName())) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static String name(Users users) {
+        String string = (TeamDataController.get(users, "getFirstname") + " " + TeamDataController.get(users, "getLastname")).trim();
+        return string.isEmpty() ? users.getUsername() : string;
+    }
+
+    private static String get(Users users, String string) {
+        for (Method method : users.getClass().getMethods()) {
+            if (!method.getName().equalsIgnoreCase(string) || method.getParameterCount() != 0) continue;
+            try {
+                Object object = method.invoke((Object)users, new Object[0]);
+                return object == null ? "" : object.toString();
+            }
+            catch (ReflectiveOperationException reflectiveOperationException) {
+                return "";
+            }
+        }
+        return "";
+    }
+
+    private static ResponseEntity<Object> reply(int n, String string) {
+        return ResponseEntity.status((int)n).body(Map.of("message", string));
+    }
+}
+
+// ===== com/sarg/CRM/Controller/TestController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.MonthlyAttendanceDTO;
+import com.sarg.CRM.Service.AttendancesServices;
+import com.sarg.CRM.Service.BulkMonthlyAttendancePdfService;
+import com.sarg.CRM.Service.MonthlyAttendancePdfGenerator;
+import com.sarg.CRM.Service.UsersService;
+import com.sarg.CRM.Utility.generateProjectReport;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/attendance/"})
+@RestController
+public class TestController {
+    @Autowired
+    private AttendancesServices attendanceService;
+    @Autowired
+    private BulkMonthlyAttendancePdfService bulkPdfService;
+    @Autowired
+    private UsersService userService;
+    @Autowired
+    generateProjectReport generatereport;
+
+    @GetMapping(value={"/monthly-summary/{monthYear}"})
+    public ResponseEntity<?> getMonthlySummary(@PathVariable String monthYear) {
+        try {
+            String[] parts = monthYear.split("-");
+            if (parts.length != 2) {
+                return ResponseEntity.badRequest().body((Object)"Invalid format. Use MM-yyyy (e.g., 07-2025)");
+            }
+            int month = Integer.parseInt(parts[0]);
+            int year = Integer.parseInt(parts[1]);
+            List<MonthlyAttendanceDTO> summary = this.attendanceService.getMonthlySummaryByMonthAndYear(month, year);
+            return ResponseEntity.ok(summary);
+        }
+        catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body((Object)"Invalid numbers in monthYear. Use format MM-yyyy.");
+        }
+        catch (Exception e) {
+            return ResponseEntity.internalServerError().body((Object)("Something went wrong: " + e.getMessage()));
+        }
+    }
+
+    @GetMapping(value={"/generate-all-pdf/{monthYear}"})
+    public ResponseEntity<String> generateAllPdfs(@PathVariable String monthYear) {
+        this.bulkPdfService.generateAllAttendancePdfs(monthYear);
+        return ResponseEntity.ok((Object)("PDFs generated for all employees for " + monthYear));
+    }
+
+    @GetMapping(value={"/monthly-summary/pdf/{monthYear}"})
+    public ResponseEntity<?> viewMonthlySummaryPdf(@PathVariable String monthYear) {
+        try {
+            String[] parts = monthYear.split("-");
+            if (parts.length != 2) {
+                return ResponseEntity.badRequest().body((Object)"Invalid format. Use MM-yyyy (e.g., 07-2025)");
+            }
+            int month = Integer.parseInt(parts[0]);
+            int year = Integer.parseInt(parts[1]);
+            List<MonthlyAttendanceDTO> summaryList = this.attendanceService.getMonthlySummaryByMonthAndYear(month, year);
+            byte[] pdfBytes = MonthlyAttendancePdfGenerator.generateReport(summaryList, month, year).toByteArray();
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_PDF);
+            headers.setContentDisposition(ContentDisposition.inline().filename("Monthly_Attendance_" + monthYear + ".pdf").build());
+            return new ResponseEntity((Object)pdfBytes, (MultiValueMap)headers, (HttpStatusCode)HttpStatus.OK);
+        }
+        catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body((Object)"Invalid numbers in monthYear. Use format MM-yyyy.");
+        }
+        catch (Exception e) {
+            return ResponseEntity.internalServerError().body((Object)("Error generating PDF: " + e.getMessage()));
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/WorkRules.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.WorkSession;
+import com.sarg.CRM.Repository.WorkSessionRepository;
+import java.io.Serializable;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.MediaType;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+
+public class WorkRules {
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final LocalTime START = LocalTime.of(9, 30);
+    private static final LocalTime END = LocalTime.of(18, 40);
+    private static final int WEEK_MINUTES = 3300;
+    private static final int OFF_WEEK_MINUTES = 2760;
+    private static final LocalDate AN_OFF_SATURDAY = LocalDate.of(2027, 1, 2);
+
+    static boolean saturdayOff(LocalDate localDate) {
+        return localDate.getDayOfWeek() == DayOfWeek.SATURDAY && Math.floorMod(ChronoUnit.WEEKS.between(AN_OFF_SATURDAY, localDate), 2) == 0;
+    }
+
+    @ControllerAdvice
+    public static class Split
+    implements ResponseBodyAdvice<Object> {
+        public boolean supports(MethodParameter methodParameter, Class clazz) {
+            return methodParameter.getContainingClass().getSimpleName().equals("WorkSessionController");
+        }
+
+        public Object beforeBodyWrite(Object object, MethodParameter methodParameter, MediaType mediaType, Class clazz, ServerHttpRequest serverHttpRequest, ServerHttpResponse serverHttpResponse) {
+            Map map;
+            if (!(object instanceof Map) || !(map = (Map)object).containsKey("targetMinutes")) {
+                return object;
+            }
+            HashMap<Object, Object> hashMap = new HashMap<Object, Object>(map);
+            boolean bl = map.get("weekStart") != null && WorkRules.saturdayOff(LocalDate.parse(map.get("weekStart").toString()).plusDays(5L));
+            hashMap.put("targetMinutes", bl ? 2760 : 3300);
+            hashMap.put("saturdayOff", bl);
+            Object object2 = map.get("rows");
+            if (object2 instanceof List) {
+                List list = (List)object2;
+                object2 = new ArrayList();
+                for (Object e : list) {
+                    if (e instanceof Map) {
+                        Map map2 = (Map)e;
+                        HashMap<Object, Object> hashMap2 = new HashMap<Object, Object>(map2);
+                        this.split(map2, hashMap2);
+                        object2.add(hashMap2);
+                        continue;
+                    }
+                    object2.add(e);
+                }
+                hashMap.put("rows", object2);
+            } else {
+                this.split(map, hashMap);
+            }
+            return hashMap;
+        }
+
+        private void split(Map<?, ?> map, Map<Object, Object> map2) {
+            Object obj = map.get("sessions");
+            if (!(obj instanceof List)) {
+                return;
+            }
+            List list = (List)obj;
+            long l = 0L;
+            long l2 = 0L;
+            long l3 = System.currentTimeMillis();
+            for (Object e : list) {
+                long l4;
+                Serializable serializable;
+                Map map3;
+                Object v;
+                if (!(e instanceof Map) || !((v = (map3 = (Map)e).get("checkIn")) instanceof Number)) continue;
+                Number number = (Number)v;
+                long l5 = number.longValue();
+                Object v2 = map3.get("checkOut");
+                if (v2 instanceof Number) {
+                    serializable = (Number)v2;
+                    l4 = ((Number)serializable).longValue();
+                } else {
+                    l4 = l3;
+                }
+                long l6 = l4;
+                serializable = Instant.ofEpochMilli(l5).atZone(IST).toLocalDate();
+                long l7 = ((LocalDate)serializable).atTime(START).atZone(IST).toInstant().toEpochMilli();
+                long l8 = ((LocalDate)serializable).atTime(END).atZone(IST).toInstant().toEpochMilli();
+                long l9 = WorkRules.saturdayOff((LocalDate)serializable) ? 0L : Math.max(0L, Math.min(l6, l8) - Math.max(l5, l7));
+                l += l9 / 1000L;
+                l2 += Math.max(0L, l6 - l5 - l9) / 1000L;
+            }
+            map2.put("weekSeconds", l);
+            map2.put("extraSeconds", l2);
+        }
+    }
+
+    @Configuration
+    @EnableScheduling
+    public static class AutoCheckOut {
+        @Autowired
+        private WorkSessionRepository sessions;
+
+        @Scheduled(fixedDelay=60000L)
+        public void close() {
+            LocalDateTime localDateTime;
+            LocalDateTime localDateTime2 = LocalDateTime.now(IST);
+            if (localDateTime2.isBefore(localDateTime = localDateTime2.toLocalDate().atTime(END))) {
+                return;
+            }
+            for (WorkSession workSession : this.sessions.findByCheckOutIsNull()) {
+                if (!workSession.getCheckIn().toLocalDate().equals(localDateTime2.toLocalDate()) || !workSession.getCheckIn().isBefore(localDateTime)) continue;
+                workSession.setCheckOut(localDateTime);
+                workSession.setAutoClosed(true);
+                this.sessions.save(workSession);
+            }
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/WorkSessionController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Attendance;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Entity.WorkSession;
+import com.sarg.CRM.Repository.AttendanceRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Repository.WorkSessionRepository;
+import java.lang.constant.Constable;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/work"})
+public class WorkSessionController {
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final int WEEKLY_TARGET_MINUTES = 2700;
+    private static final LocalTime OFFICE_END = LocalTime.of(18, 30);
+    @Autowired
+    private WorkSessionRepository sessions;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private AttendanceRepository attendanceRepository;
+
+    @GetMapping(value={"/me"})
+    public Map<String, Object> me(Authentication authentication) {
+        return this.status(this.currentUser(authentication));
+    }
+
+    @PostMapping(value={"/check-in"})
+    public synchronized Map<String, Object> checkIn(Authentication authentication) {
+        Users users = this.currentUser(authentication);
+        this.closeForgotten();
+        if (this.sessions.findByUserIdAndCheckOutIsNull(users.getId()).isEmpty()) {
+            this.sessions.save(new WorkSession(users.getId(), WorkSessionController.now()));
+        }
+        return this.status(users);
+    }
+
+    @PostMapping(value={"/check-out"})
+    public synchronized Map<String, Object> checkOut(Authentication authentication) {
+        Users users = this.currentUser(authentication);
+        this.closeForgotten();
+        for (WorkSession workSession : this.sessions.findByUserIdAndCheckOutIsNull(users.getId())) {
+            workSession.setCheckOut(WorkSessionController.now());
+            this.sessions.save(workSession);
+        }
+        return this.status(users);
+    }
+
+    @GetMapping(value={"/report"})
+    public ResponseEntity<?> report(Authentication authentication, @RequestParam(defaultValue="0") int n) {
+        if (!this.isManager(this.currentUser(authentication))) {
+            return ResponseEntity.status((int)403).body(Map.of("message", "Only HR or Admin can see this report"));
+        }
+        this.closeForgotten();
+        LocalDate localDate = WorkSessionController.monday().plusWeeks(Math.min(n, 0));
+        LocalDateTime localDateTime = localDate.atStartOfDay();
+        LocalDateTime localDateTime2 = localDate.plusDays(7L).atStartOfDay().minusNanos(1000L);
+        HashMap hashMap2 = new HashMap();
+        for (WorkSession hashMap3 : this.sessions.findByCheckInBetweenOrderByCheckInAsc(localDateTime, localDateTime2)) {
+            hashMap2.computeIfAbsent(hashMap3.getUserId(), l -> new ArrayList()).add(hashMap3);
+        }
+        ArrayList arrayList = new ArrayList();
+        for (Users users : this.userRepo.findAll()) {
+            if (Boolean.FALSE.equals(users.getActive()) && !hashMap2.containsKey(users.getId())) continue;
+            Map<String, Object> map2 = this.summary(hashMap2.getOrDefault(users.getId(), List.of()), localDate);
+            map2.put("name", this.displayName(users));
+            map2.put("username", users.getUsername());
+            ArrayList arrayList2 = new ArrayList();
+            for (Attendance attendance : this.attendanceRepository.findByUserAndLoginTimeBetween(users, localDateTime, localDateTime2)) {
+                HashMap<String, Long> hashMap = new HashMap<String, Long>();
+                hashMap.put("login", WorkSessionController.millis(attendance.getLoginTime()));
+                hashMap.put("logout", WorkSessionController.millis(attendance.getLogoutTime()));
+                arrayList2.add(hashMap);
+            }
+            map2.put("logins", arrayList2);
+            arrayList.add(map2);
+        }
+        arrayList.sort(Comparator.comparing(map -> String.valueOf(map.get("name")).toLowerCase()));
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        hashMap.put("weekStart", localDate.toString());
+        hashMap.put("targetMinutes", 2700);
+        hashMap.put("rows", arrayList);
+        return ResponseEntity.ok(hashMap);
+    }
+
+    private Map<String, Object> status(Users users) {
+        this.closeForgotten();
+        LocalDate localDate2 = WorkSessionController.monday();
+        Map<String, Object> map = this.summary(this.sessions.findByUserIdAndCheckInBetweenOrderByCheckInAsc(users.getId(), localDate2.atStartOfDay(), localDate2.plusDays(7L).atStartOfDay().minusNanos(1000L)), localDate2);
+        map.put("weekStart", localDate2.toString());
+        map.put("targetMinutes", 2700);
+        map.put("canSeeReport", this.isManager(users));
+        LocalDate localDate3 = LocalDate.now(IST).withDayOfMonth(1);
+        long l = 0L;
+        for (WorkSession workSession : this.sessions.findByUserIdAndCheckInBetweenOrderByCheckInAsc(users.getId(), localDate3.atStartOfDay(), localDate3.plusMonths(1L).atStartOfDay().minusNanos(1000L))) {
+            l += Math.max(0L, Duration.between(workSession.getCheckIn(), workSession.getCheckOut() != null ? workSession.getCheckOut() : WorkSessionController.now()).getSeconds());
+        }
+        long l2 = localDate3.datesUntil(localDate3.plusMonths(1L)).filter(localDate -> localDate.getDayOfWeek() != DayOfWeek.SATURDAY && localDate.getDayOfWeek() != DayOfWeek.SUNDAY).count();
+        map.put("monthSeconds", l);
+        map.put("monthTargetMinutes", l2 * 9L * 60L);
+        return map;
+    }
+
+    private Map<String, Object> summary(List<WorkSession> list, LocalDate localDate) {
+        long[] lArray = new long[7];
+        Long l = null;
+        ArrayList arrayList = new ArrayList();
+        LocalDateTime localDateTime = WorkSessionController.now();
+        for (WorkSession workSession : list) {
+            int n;
+            LocalDateTime localDateTime2 = workSession.getCheckOut() != null ? workSession.getCheckOut() : localDateTime;
+            int n2 = n = workSession.getCheckIn().getDayOfWeek().getValue() - 1;
+            lArray[n2] = lArray[n2] + Math.max(0L, Duration.between(workSession.getCheckIn(), localDateTime2).getSeconds());
+            if (workSession.getCheckOut() == null) {
+                l = WorkSessionController.millis(workSession.getCheckIn());
+            }
+            HashMap<String, Constable> hashMap = new HashMap<String, Constable>();
+            hashMap.put("checkIn", WorkSessionController.millis(workSession.getCheckIn()));
+            hashMap.put("checkOut", WorkSessionController.millis(workSession.getCheckOut()));
+            hashMap.put("autoClosed", Boolean.valueOf(workSession.isAutoClosed()));
+            arrayList.add(hashMap);
+        }
+        HashMap hashMap = new HashMap();
+        hashMap.put("daySeconds", lArray);
+        hashMap.put("weekSeconds", Arrays.stream(lArray).sum());
+        hashMap.put("todayIndex", LocalDate.now(IST).getDayOfWeek().getValue() - 1);
+        hashMap.put("runningSince", l);
+        hashMap.put("sessions", arrayList);
+        return hashMap;
+    }
+
+    private synchronized void closeForgotten() {
+        LocalDate localDate = LocalDate.now(IST);
+        for (WorkSession workSession : this.sessions.findByCheckOutIsNull()) {
+            LocalDate localDate2 = workSession.getCheckIn().toLocalDate();
+            if (!localDate2.isBefore(localDate)) continue;
+            workSession.setCheckOut(localDate2.atTime(23, 59, 59));
+            workSession.setAutoClosed(true);
+            this.sessions.save(workSession);
+        }
+    }
+
+    private Users currentUser(Authentication authentication) {
+        return this.userRepo.findByUsername(authentication.getName()).orElseThrow(() -> new RuntimeException("User not found"));
+    }
+
+    private boolean isManager(Users users) {
+        return users.getRoles().stream().anyMatch(role -> "Admin".equals(role.getName()) || "HR".equals(role.getName()));
+    }
+
+    private String displayName(Users users) {
+        String string = ((users.getFirstname() == null ? "" : users.getFirstname()) + " " + (users.getLastname() == null ? "" : users.getLastname())).trim();
+        return string.isEmpty() ? users.getUsername() : string;
+    }
+
+    private static LocalDateTime now() {
+        return LocalDateTime.now(IST);
+    }
+
+    private static LocalDate monday() {
+        return LocalDate.now(IST).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+    }
+
+    private static Long millis(LocalDateTime localDateTime) {
+        return localDateTime == null ? null : Long.valueOf(localDateTime.atZone(IST).toInstant().toEpochMilli());
+    }
+}
+
+// ===== com/sarg/CRM/CrmApplication.java =====
+package com.sarg.CRM;
+
+import java.io.IOException;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+@SpringBootApplication
+@EnableScheduling
+public class CrmApplication {
+    public static void main(String[] args) throws IOException {
+        System.setProperty("java.net.useSystemProxies", "true");
+        System.setProperty("https.proxyHost", "");
+        System.setProperty("https.proxyPort", "0");
+        SpringApplication.run(CrmApplication.class, (String[])args);
+        System.out.println("It's working properly");
+    }
+}
+
+// ===== com/sarg/CRM/DTO/AdvanceReportDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class AdvanceReportDTO {
+    private Long projectId;
+    private String projectName;
+    private Long customerId;
+    private String customerName;
+    private Double advanceAmount;
+
+    public AdvanceReportDTO(Long projectId, String projectName, Long customerId, String customerName, Double advanceAmount) {
+        this.projectId = projectId;
+        this.projectName = projectName;
+        this.customerId = customerId;
+        this.customerName = customerName;
+        this.advanceAmount = advanceAmount;
+    }
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public Long getCustomerId() {
+        return this.customerId;
+    }
+
+    public void setCustomerId(Long customerId) {
+        this.customerId = customerId;
+    }
+
+    public String getCustomerName() {
+        return this.customerName;
+    }
+
+    public void setCustomerName(String customerName) {
+        this.customerName = customerName;
+    }
+
+    public Double getAdvanceAmount() {
+        return this.advanceAmount;
+    }
+
+    public void setAdvanceAmount(Double advanceAmount) {
+        this.advanceAmount = advanceAmount;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/BestEmployeeDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class BestEmployeeDTO {
+    private String name;
+    private int completedTasks;
+    private String profileImage;
+    private long totalHours;
+
+    public BestEmployeeDTO() {
+    }
+
+    public BestEmployeeDTO(String name, int completedTasks, String profileImage, long totalHours) {
+        this.name = name;
+        this.completedTasks = completedTasks;
+        this.profileImage = profileImage;
+        this.totalHours = totalHours;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public int getCompletedTasks() {
+        return this.completedTasks;
+    }
+
+    public void setCompletedTasks(int completedTasks) {
+        this.completedTasks = completedTasks;
+    }
+
+    public String getProfileImage() {
+        return this.profileImage;
+    }
+
+    public void setProfileImage(String profileImage) {
+        this.profileImage = profileImage;
+    }
+
+    public long getTotalHours() {
+        return this.totalHours;
+    }
+
+    public void setTotalHours(long totalHours) {
+        this.totalHours = totalHours;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/CommonDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.util.Date;
+
+public class CommonDto {
+    private long id;
+    private Boolean isDeleted;
+    private Boolean isActive;
+    private Date createdDate;
+    private Date lastModifiedDate;
+    private String createdBy;
+    private String lastModifiedBy;
+
+    public long getId() {
+        return this.id;
+    }
+
+    public void setId(long id) {
+        this.id = id;
+    }
+
+    public Boolean getDeleted() {
+        return this.isDeleted;
+    }
+
+    public void setDeleted(Boolean deleted) {
+        this.isDeleted = deleted;
+    }
+
+    public Boolean getActive() {
+        return this.isActive;
+    }
+
+    public void setActive(Boolean active) {
+        this.isActive = active;
+    }
+
+    public Date getCreatedDate() {
+        return this.createdDate;
+    }
+
+    public void setCreatedDate(Date createdDate) {
+        this.createdDate = createdDate;
+    }
+
+    public Date getLastModifiedDate() {
+        return this.lastModifiedDate;
+    }
+
+    public void setLastModifiedDate(Date lastModifiedDate) {
+        this.lastModifiedDate = lastModifiedDate;
+    }
+
+    public String getCreatedBy() {
+        return this.createdBy;
+    }
+
+    public void setCreatedBy(String createdBy) {
+        this.createdBy = createdBy;
+    }
+
+    public String getLastModifiedBy() {
+        return this.lastModifiedBy;
+    }
+
+    public void setLastModifiedBy(String lastModifiedBy) {
+        this.lastModifiedBy = lastModifiedBy;
+    }
+
+    public Boolean getIsDeleted() {
+        return this.isDeleted;
+    }
+
+    public Boolean getIsActive() {
+        return this.isActive;
+    }
+
+    public void setIsDeleted(Boolean isDeleted) {
+        this.isDeleted = isDeleted;
+    }
+
+    public void setIsActive(Boolean isActive) {
+        this.isActive = isActive;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/CompanyInfo.java =====
+package com.sarg.CRM.DTO;
+
+public class CompanyInfo {
+    private String name;
+    private String address;
+    private String contact;
+
+    public CompanyInfo(String name, String address, String contact) {
+        this.name = name;
+        this.address = address;
+        this.contact = contact;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getAddress() {
+        return this.address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
+    }
+
+    public String getContact() {
+        return this.contact;
+    }
+
+    public void setContact(String contact) {
+        this.contact = contact;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/EmployeeSummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class EmployeeSummaryDTO {
+    private Long id;
+    private String firstname;
+    private String lastname;
+    private String designation;
+
+    public EmployeeSummaryDTO(Long id, String firstname, String lastname, String designation) {
+        this.id = id;
+        this.firstname = firstname;
+        this.lastname = lastname;
+        this.designation = designation;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getLastname() {
+        return this.lastname;
+    }
+
+    public void setLastname(String lastname) {
+        this.lastname = lastname;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/FinancialSummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class FinancialSummaryDTO {
+    private int year;
+    private Double totalIncome;
+    private Double totalExpense;
+    private Double netProfitOrLoss;
+
+    public FinancialSummaryDTO(int year, Double totalIncome, Double totalExpense, Double netProfitOrLoss) {
+        this.year = year;
+        this.totalIncome = totalIncome;
+        this.totalExpense = totalExpense;
+        this.netProfitOrLoss = netProfitOrLoss;
+    }
+
+    public int getYear() {
+        return this.year;
+    }
+
+    public void setYear(int year) {
+        this.year = year;
+    }
+
+    public void setTotalIncome(Double totalIncome) {
+        this.totalIncome = totalIncome;
+    }
+
+    public void setTotalExpense(Double totalExpense) {
+        this.totalExpense = totalExpense;
+    }
+
+    public void setNetProfitOrLoss(Double netProfitOrLoss) {
+        this.netProfitOrLoss = netProfitOrLoss;
+    }
+
+    public double getTotalIncome() {
+        return this.totalIncome;
+    }
+
+    public void setTotalIncome(double totalIncome) {
+        this.totalIncome = totalIncome;
+    }
+
+    public double getTotalExpense() {
+        return this.totalExpense;
+    }
+
+    public void setTotalExpense(double totalExpense) {
+        this.totalExpense = totalExpense;
+    }
+
+    public double getNetProfitOrLoss() {
+        return this.netProfitOrLoss;
+    }
+
+    public void setNetProfitOrLoss(double netProfitOrLoss) {
+        this.netProfitOrLoss = netProfitOrLoss;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/GenderCountDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class GenderCountDTO {
+    private String gender;
+    private Long count;
+
+    public String getGender() {
+        return this.gender;
+    }
+
+    public void setGender(String gender) {
+        this.gender = gender;
+    }
+
+    public Long getCount() {
+        return this.count;
+    }
+
+    public void setCount(Long count) {
+        this.count = count;
+    }
+
+    public GenderCountDTO(String gender, Long count) {
+        this.gender = gender;
+        this.count = count;
+    }
+
+    public GenderCountDTO() {
+    }
+}
+
+// ===== com/sarg/CRM/DTO/GenderSummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.GenderCountDTO;
+import java.util.List;
+
+public class GenderSummaryDTO {
+    private Long total;
+    private List<GenderCountDTO> genders;
+
+    public Long getTotal() {
+        return this.total;
+    }
+
+    public void setTotal(Long total) {
+        this.total = total;
+    }
+
+    public List<GenderCountDTO> getGenders() {
+        return this.genders;
+    }
+
+    public void setGenders(List<GenderCountDTO> genders) {
+        this.genders = genders;
+    }
+
+    public GenderSummaryDTO(Long total, List<GenderCountDTO> genders) {
+        this.total = total;
+        this.genders = genders;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/MonthSummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class MonthSummaryDTO {
+    private String monthName;
+    private int presentDays;
+    private int absentDays;
+    private double totalWorkHours;
+
+    public MonthSummaryDTO(String monthName, int presentDays, int absentDays, double totalWorkHours) {
+        this.monthName = monthName;
+        this.presentDays = presentDays;
+        this.absentDays = absentDays;
+        this.totalWorkHours = totalWorkHours;
+    }
+
+    public MonthSummaryDTO() {
+    }
+
+    public String getMonthName() {
+        return this.monthName;
+    }
+
+    public void setMonthName(String monthName) {
+        this.monthName = monthName;
+    }
+
+    public int getPresentDays() {
+        return this.presentDays;
+    }
+
+    public void setPresentDays(int presentDays) {
+        this.presentDays = presentDays;
+    }
+
+    public int getAbsentDays() {
+        return this.absentDays;
+    }
+
+    public void setAbsentDays(int absentDays) {
+        this.absentDays = absentDays;
+    }
+
+    public double getTotalWorkHours() {
+        return this.totalWorkHours;
+    }
+
+    public void setTotalWorkHours(double totalWorkHours) {
+        this.totalWorkHours = totalWorkHours;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/RecentActivityDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+public class RecentActivityDTO {
+    private String type;
+    private String title;
+    private String description;
+    private String date;
+    private String time;
+
+    public RecentActivityDTO(String type, String title, String description, LocalDateTime timestamp) {
+        this.type = type;
+        this.title = title;
+        this.description = description;
+        this.date = timestamp.toLocalDate().format(DateTimeFormatter.ofPattern("dd MMMM yyyy"));
+        this.time = timestamp.toLocalTime().format(DateTimeFormatter.ofPattern("hh:mm a"));
+    }
+
+    public String getType() {
+        return this.type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public String getTitle() {
+        return this.title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getDate() {
+        return this.date;
+    }
+
+    public void setDate(String date) {
+        this.date = date;
+    }
+
+    public String getTime() {
+        return this.time;
+    }
+
+    public void setTime(String time) {
+        this.time = time;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/RunningBalanceDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.util.Date;
+
+public class RunningBalanceDto {
+    private Date txnDate;
+    private String txnType;
+    private double amount;
+    private double runningBalance;
+
+    public void RunningBalanceDTO(Date txnDate, String txnType, double amount, double runningBalance) {
+        this.txnDate = txnDate;
+        this.txnType = txnType;
+        this.amount = amount;
+        this.runningBalance = runningBalance;
+    }
+
+    public Date getTxnDate() {
+        return this.txnDate;
+    }
+
+    public void setTxnDate(Date txnDate) {
+        this.txnDate = txnDate;
+    }
+
+    public String getTxnType() {
+        return this.txnType;
+    }
+
+    public void setTxnType(String txnType) {
+        this.txnType = txnType;
+    }
+
+    public double getAmount() {
+        return this.amount;
+    }
+
+    public void setAmount(double amount) {
+        this.amount = amount;
+    }
+
+    public double getRunningBalance() {
+        return this.runningBalance;
+    }
+
+    public void setRunningBalance(double runningBalance) {
+        this.runningBalance = runningBalance;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/UpcomingDeadlineDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDateTime;
+
+public class UpcomingDeadlineDTO {
+    private String taskTitle;
+    private String projectName;
+    private LocalDateTime dueDate;
+    private String daysLeftLabel;
+    private String description;
+
+    public UpcomingDeadlineDTO(String taskTitle, String projectName, LocalDateTime dueDate, String daysLeftLabel, String description) {
+        this.taskTitle = taskTitle;
+        this.projectName = projectName;
+        this.dueDate = dueDate;
+        this.daysLeftLabel = daysLeftLabel;
+        this.description = description;
+    }
+
+    public String getTaskTitle() {
+        return this.taskTitle;
+    }
+
+    public void setTaskTitle(String taskTitle) {
+        this.taskTitle = taskTitle;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public LocalDateTime getDueDate() {
+        return this.dueDate;
+    }
+
+    public void setDueDate(LocalDateTime dueDate) {
+        this.dueDate = dueDate;
+    }
+
+    public String getDaysLeftLabel() {
+        return this.daysLeftLabel;
+    }
+
+    public void setDaysLeftLabel(String daysLeftLabel) {
+        this.daysLeftLabel = daysLeftLabel;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/YearlySummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.MonthSummaryDTO;
+import java.util.List;
+import java.util.Set;
+
+public class YearlySummaryDTO {
+    private Long userId;
+    private String name;
+    private String designation;
+    private Set<String> roles;
+    private int year;
+    private List<MonthSummaryDTO> monthlySummaries;
+
+    public YearlySummaryDTO() {
+    }
+
+    public YearlySummaryDTO(Long userId, String name, String designation, Set<String> roles, int year, List<MonthSummaryDTO> monthlySummaries) {
+        this.userId = userId;
+        this.name = name;
+        this.designation = designation;
+        this.roles = roles;
+        this.year = year;
+        this.monthlySummaries = monthlySummaries;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public Set<String> getRoles() {
+        return this.roles;
+    }
+
+    public void setRoles(Set<String> roles) {
+        this.roles = roles;
+    }
+
+    public int getYear() {
+        return this.year;
+    }
+
+    public void setYear(int year) {
+        this.year = year;
+    }
+
+    public List<MonthSummaryDTO> getMonthlySummaries() {
+        return this.monthlySummaries;
+    }
+
+    public void setMonthlySummaries(List<MonthSummaryDTO> monthlySummaries) {
+        this.monthlySummaries = monthlySummaries;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/CommonBaseModel.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.EntityListeners;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Temporal;
+import jakarta.persistence.TemporalType;
+import java.io.Serializable;
+import java.util.Date;
+import org.springframework.data.annotation.CreatedBy;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedBy;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+@MappedSuperclass
+@EntityListeners(value={AuditingEntityListener.class})
+public class CommonBaseModel
+implements Serializable,
+Cloneable {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @Column(name="is_deleted", columnDefinition="boolean default false")
+    private Boolean isDeleted = Boolean.FALSE;
+    private Boolean isActive = Boolean.FALSE;
+    @Column(name="created_date", nullable=true, updatable=false)
+    @CreatedDate
+    @Temporal(value=TemporalType.TIMESTAMP)
+    private Date createdDate;
+    @Column(name="last_modified_date")
+    @LastModifiedDate
+    @Temporal(value=TemporalType.TIMESTAMP)
+    private Date lastModifiedDate;
+    @Column(name="created_by")
+    @CreatedBy
+    private String createdBy;
+    @Column(name="last_modified_by")
+    @LastModifiedBy
+    private String lastModifiedBy;
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdDate = new Date();
+        this.isActive = true;
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.lastModifiedDate = new Date();
+    }
+
+    public CommonBaseModel clone() {
+        try {
+            return (CommonBaseModel)super.clone();
+        }
+        catch (CloneNotSupportedException e) {
+            throw new AssertionError();
+        }
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public Boolean getIsDeleted() {
+        return this.isDeleted;
+    }
+
+    public Boolean getIsActive() {
+        return this.isActive;
+    }
+
+    public Date getCreatedDate() {
+        return this.createdDate;
+    }
+
+    public Date getLastModifiedDate() {
+        return this.lastModifiedDate;
+    }
+
+    public String getCreatedBy() {
+        return this.createdBy;
+    }
+
+    public String getLastModifiedBy() {
+        return this.lastModifiedBy;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public void setIsDeleted(Boolean isDeleted) {
+        this.isDeleted = isDeleted;
+    }
+
+    public void setIsActive(Boolean isActive) {
+        this.isActive = isActive;
+    }
+
+    public void setCreatedDate(Date createdDate) {
+        this.createdDate = createdDate;
+    }
+
+    public void setLastModifiedDate(Date lastModifiedDate) {
+        this.lastModifiedDate = lastModifiedDate;
+    }
+
+    public void setCreatedBy(String createdBy) {
+        this.createdBy = createdBy;
+    }
+
+    public void setLastModifiedBy(String lastModifiedBy) {
+        this.lastModifiedBy = lastModifiedBy;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/CompanyEmployee.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.CompanyAccount;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+
+@Entity
+public class CompanyEmployee {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable=false, unique=true)
+    private String employeeId;
+    @Column(nullable=false)
+    private String name;
+    @Column(nullable=false, unique=true)
+    private String email;
+    @Column(nullable=false)
+    private Double salary;
+    @ManyToOne
+    @JoinColumn(name="company_account_id", nullable=false)
+    private CompanyAccount companyAccount;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getEmployeeId() {
+        return this.employeeId;
+    }
+
+    public void setEmployeeId(String employeeId) {
+        this.employeeId = employeeId;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public Double getSalary() {
+        return this.salary;
+    }
+
+    public void setSalary(Double salary) {
+        this.salary = salary;
+    }
+
+    public CompanyAccount getCompanyAccount() {
+        return this.companyAccount;
+    }
+
+    public void setCompanyAccount(CompanyAccount companyAccount) {
+        this.companyAccount = companyAccount;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/EmployeeDetails.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name="employee_details")
+public class EmployeeDetails {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @OneToOne
+    @JoinColumn(name="user_id", referencedColumnName="id", unique=true)
+    private Users user;
+    @Column(name="employment_category")
+    private String employmentCategory;
+    @Column(name="work_location")
+    private String workLocation;
+    @Column(name="supervisor_name")
+    private String supervisorName;
+    @Column(name="reason_of_leaving")
+    private String reasonOfLeaving;
+    @Column(name="eligible_for_rehire")
+    private String eligibleForRehire;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Users getUser() {
+        return this.user;
+    }
+
+    public void setUser(Users user) {
+        this.user = user;
+    }
+
+    public String getEmploymentCategory() {
+        return this.employmentCategory;
+    }
+
+    public void setEmploymentCategory(String employmentCategory) {
+        this.employmentCategory = employmentCategory;
+    }
+
+    public String getWorkLocation() {
+        return this.workLocation;
+    }
+
+    public void setWorkLocation(String workLocation) {
+        this.workLocation = workLocation;
+    }
+
+    public String getSupervisorName() {
+        return this.supervisorName;
+    }
+
+    public void setSupervisorName(String supervisorName) {
+        this.supervisorName = supervisorName;
+    }
+
+    public String getReasonOfLeaving() {
+        return this.reasonOfLeaving;
+    }
+
+    public void setReasonOfLeaving(String reasonOfLeaving) {
+        this.reasonOfLeaving = reasonOfLeaving;
+    }
+
+    public String getEligibleForRehire() {
+        return this.eligibleForRehire;
+    }
+
+    public void setEligibleForRehire(String eligibleForRehire) {
+        this.eligibleForRehire = eligibleForRehire;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/WorkSession.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name="work_session")
+public class WorkSession {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @Column(name="user_id", nullable=false)
+    private Long userId;
+    @Column(nullable=false)
+    private LocalDateTime checkIn;
+    private LocalDateTime checkOut;
+    private boolean autoClosed;
+
+    public WorkSession() {
+    }
+
+    public WorkSession(Long userId, LocalDateTime checkIn) {
+        this.userId = userId;
+        this.checkIn = checkIn;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public LocalDateTime getCheckIn() {
+        return this.checkIn;
+    }
+
+    public LocalDateTime getCheckOut() {
+        return this.checkOut;
+    }
+
+    public void setCheckOut(LocalDateTime checkOut) {
+        this.checkOut = checkOut;
+    }
+
+    public boolean isAutoClosed() {
+        return this.autoClosed;
+    }
+
+    public void setAutoClosed(boolean autoClosed) {
+        this.autoClosed = autoClosed;
+    }
+}
+
+// ===== com/sarg/CRM/Exception/GlobalExceptionHandler.java =====
+package com.sarg.CRM.Exception;
+
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+
+public class GlobalExceptionHandler {
+    @ExceptionHandler(value={InvalidPasswordException.class})
+    public ResponseEntity<String> handleInvalidPassword(InvalidPasswordException ex) {
+        return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Invalid or missing password. The PDF is encrypted and cannot be processed.");
+    }
+}
+
+// ===== com/sarg/CRM/Repository/CompanyEmployeeRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.CompanyEmployee;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface CompanyEmployeeRepository
+extends JpaRepository<CompanyEmployee, Long> {
+    public Optional<CompanyEmployee> findByEmployeeId(String var1);
+
+    public Optional<CompanyEmployee> findByEmail(String var1);
+}
+
+// ===== com/sarg/CRM/Repository/EmployeeDetailsRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.EmployeeDetails;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface EmployeeDetailsRepository
+extends JpaRepository<EmployeeDetails, Long> {
+    public Optional<EmployeeDetails> findByUserId(Long var1);
+}
+
+// ===== com/sarg/CRM/Repository/PAymentModeRepo.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.PaymentMode;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface PAymentModeRepo
+extends JpaRepository<PaymentMode, Long> {
+}
+
+// ===== com/sarg/CRM/Repository/WorkSessionRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.WorkSession;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface WorkSessionRepository
+extends JpaRepository<WorkSession, Long> {
+    public List<WorkSession> findByCheckOutIsNull();
+
+    public List<WorkSession> findByUserIdAndCheckOutIsNull(Long var1);
+
+    public List<WorkSession> findByUserIdAndCheckInBetweenOrderByCheckInAsc(Long var1, LocalDateTime var2, LocalDateTime var3);
+
+    public List<WorkSession> findByCheckInBetweenOrderByCheckInAsc(LocalDateTime var1, LocalDateTime var2);
+}
+
+// ===== com/sarg/CRM/Service/CompanyEmployeeService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.CompanyEmployee;
+import com.sarg.CRM.Repository.CompanyAccountRepository;
+import com.sarg.CRM.Repository.CompanyEmployeeRepository;
+import jakarta.persistence.EntityNotFoundException;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CompanyEmployeeService {
+    @Autowired
+    private CompanyEmployeeRepository companyEmployeeRepository;
+    @Autowired
+    private CompanyAccountRepository companyAccountRepository;
+
+    public CompanyEmployee createEmployee(CompanyEmployee companyEmployee) {
+        return (CompanyEmployee)this.companyEmployeeRepository.save(companyEmployee);
+    }
+
+    public List<CompanyEmployee> getAllEmployees() {
+        return this.companyEmployeeRepository.findAll();
+    }
+
+    public CompanyEmployee getEmployeeById(Long id) {
+        return (CompanyEmployee)this.companyEmployeeRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Employee not found"));
+    }
+
+    public CompanyEmployee updateEmployee(Long id, CompanyEmployee updatedEmployee) {
+        CompanyEmployee companyEmployee = (CompanyEmployee)this.companyEmployeeRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Employee not found by ID"));
+        if (updatedEmployee.getName() != null) {
+            companyEmployee.setName(updatedEmployee.getName());
+        }
+        if (updatedEmployee.getEmail() != null) {
+            companyEmployee.setEmail(updatedEmployee.getEmail());
+        }
+        if (updatedEmployee.getSalary() != null) {
+            companyEmployee.setSalary(updatedEmployee.getSalary());
+        }
+        return (CompanyEmployee)this.companyEmployeeRepository.save(companyEmployee);
+    }
+
+    public void deleteEmployee(Long id) {
+        CompanyEmployee employee = (CompanyEmployee)this.companyEmployeeRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Employee not found"));
+        this.companyEmployeeRepository.delete(employee);
+    }
+}
+
+// ===== com/sarg/CRM/Service/CompanyServ.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.CompanyServices;
+import com.sarg.CRM.Repository.ServicesRepository;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CompanyServ {
+    @Autowired
+    private ServicesRepository servicesRepository;
+
+    public CompanyServices addCompanyServices(CompanyServices services) {
+        return (CompanyServices)this.servicesRepository.save(services);
+    }
+
+    public Object findById(Long csid) {
+        return this.servicesRepository.findById(csid);
+    }
+
+    public List<CompanyServices> getAllServices() {
+        return this.servicesRepository.findAll();
+    }
+}
+
+// ===== com/sarg/CRM/Utility/FileToMultipartConverter.java =====
+package com.sarg.CRM.Utility;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.CopyOption;
+import java.nio.file.Files;
+import org.springframework.web.multipart.MultipartFile;
+
+public class FileToMultipartConverter {
+    public static MultipartFile convertFileToMultipartFile(File file) {
+        return new MultipartFileImpl(file);
+    }
+
+    private static class MultipartFileImpl
+    implements MultipartFile {
+        private final File file;
+
+        public MultipartFileImpl(File file) {
+            this.file = file;
+        }
+
+        public String getName() {
+            return this.file.getName();
+        }
+
+        public String getOriginalFilename() {
+            return this.file.getName();
+        }
+
+        public String getContentType() {
+            return "application/octet-stream";
+        }
+
+        public boolean isEmpty() {
+            return this.file.length() == 0L;
+        }
+
+        public long getSize() {
+            return this.file.length();
+        }
+
+        public byte[] getBytes() throws IOException {
+            return Files.readAllBytes(this.file.toPath());
+        }
+
+        public InputStream getInputStream() throws IOException {
+            return new FileInputStream(this.file);
+        }
+
+        public void transferTo(File dest) throws IOException {
+            Files.copy(this.file.toPath(), dest.toPath(), new CopyOption[0]);
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Utility/NumberToWords.java =====
+package com.sarg.CRM.Utility;
+
+public class NumberToWords {
+    private static final String[] units = new String[]{"", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"};
+    private static final String[] tens = new String[]{"", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"};
+
+    public static String convert(double number) {
+        if (number == 0.0) {
+            return "Zero";
+        }
+        long rupees = (long)number;
+        int paise = (int)((number - (double)rupees) * 100.0);
+        String rupeesPart = NumberToWords.convertToWords(rupees);
+        Object paisePart = "";
+        if (paise > 0) {
+            paisePart = " And " + NumberToWords.convertToWords(paise) + " Paise";
+        }
+        return rupeesPart + (String)paisePart;
+    }
+
+    private static String convertToWords(long number) {
+        if (number == 0L) {
+            return "";
+        }
+        if (number < 20L) {
+            return units[(int)number];
+        }
+        if (number < 100L) {
+            return tens[(int)(number / 10L)] + (String)(number % 10L != 0L ? " " + NumberToWords.convertToWords(number % 10L) : "");
+        }
+        if (number < 1000L) {
+            return units[(int)(number / 100L)] + " Hundred" + (String)(number % 100L != 0L ? " " + NumberToWords.convertToWords(number % 100L) : "");
+        }
+        if (number < 100000L) {
+            return NumberToWords.convertToWords(number / 1000L) + " Thousand" + (String)(number % 1000L != 0L ? " " + NumberToWords.convertToWords(number % 1000L) : "");
+        }
+        if (number < 10000000L) {
+            return NumberToWords.convertToWords(number / 100000L) + " Lakh" + (String)(number % 100000L != 0L ? " " + NumberToWords.convertToWords(number % 100000L) : "");
+        }
+        return NumberToWords.convertToWords(number / 10000000L) + " Crore" + (String)(number % 10000000L != 0L ? " " + NumberToWords.convertToWords(number % 10000000L) : "");
+    }
+}
+
+// ===== com/sarg/CRM/Utility/UploadPaths.java =====
+package com.sarg.CRM.Utility;
+
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+
+public final class UploadPaths {
+    public static final String PROFILE_DIR = "uploads/Profile/";
+    public static final String RESUME_DIR = "uploads/resumes/";
+
+    private UploadPaths() {
+    }
+
+    public static String safeName(String original) {
+        return original == null ? "file" : original.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    public static Path profile(String storedPath) {
+        return Paths.get(PROFILE_DIR, new String[0]).resolve(Paths.get(storedPath, new String[0]).getFileName());
+    }
+
+    public static Path resume(String storedPath) {
+        return Paths.get(RESUME_DIR, new String[0]).resolve(Paths.get(storedPath, new String[0]).getFileName());
+    }
+
+    public static Resource find(Path uploaded, String classpathLocation) {
+        return Files.exists(uploaded, new LinkOption[0]) ? new FileSystemResource(uploaded) : new ClassPathResource(classpathLocation);
+    }
+}
+
+// ===== com/sarg/CRM/enums/PriorityStatus.java =====
+package com.sarg.CRM.enums;
+
+public enum PriorityStatus {
+    HIGH,
+    MEDIUM,
+    LOW;
+
+}
+
+// ===== com/sarg/CRM/enums/RoundType.java =====
+package com.sarg.CRM.enums;
+
+public enum RoundType {
+    HR,
+    TECHNICAL,
+    ASSIGNMENT;
+
+}
+
+// ===== com/sarg/CRM/enums/Status.java =====
+package com.sarg.CRM.enums;
+
+public enum Status {
+    SELECTED,
+    REJECTED,
+    PENDING;
+
+}

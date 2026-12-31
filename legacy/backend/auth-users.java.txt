@@ -1,0 +1,4124 @@
+// ===== com/sarg/CRM/Configuration/CorsConfig.java =====
+package com.sarg.CRM.Configuration;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class CorsConfig {
+    @Bean
+    public WebMvcConfigurer corsConfigurer() {
+        return new WebMvcConfigurer(){
+
+            public void addCorsMappings(CorsRegistry registry) {
+                registry.addMapping("/ws/**").allowedOrigins(new String[]{"*"}).allowedMethods(new String[]{"GET", "POST", "PUT", "DELETE"}).allowedHeaders(new String[]{"*"});
+                registry.addMapping("/**").allowedOrigins(new String[]{"http://localhost:5173"}).allowedOrigins(new String[]{"https://thesarg.tech/Sarg"}).allowedMethods(new String[]{"GET", "POST", "PUT", "DELETE", "OPTIONS"}).allowedHeaders(new String[]{"*"});
+            }
+        };
+    }
+}
+
+// ===== com/sarg/CRM/Configuration/JwtFilter.java =====
+package com.sarg.CRM.Configuration;
+
+import com.sarg.CRM.Service.JWTService;
+import com.sarg.CRM.Service.MyUserDetailsService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+@Component
+public class JwtFilter
+extends OncePerRequestFilter {
+    @Autowired
+    private JWTService jwtService;
+    @Autowired
+    private ApplicationContext context;
+
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+        String authHeader = request.getHeader("Authorization");
+        String token = null;
+        String username = null;
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            token = authHeader.substring(7);
+            try {
+                username = this.jwtService.extractUserName(token);
+            }
+            catch (Exception e) {
+                filterChain.doFilter((ServletRequest)request, (ServletResponse)response);
+                return;
+            }
+        }
+        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            try {
+                UserDetails userDetails = ((MyUserDetailsService)this.context.getBean(MyUserDetailsService.class)).loadUserByUsername(username);
+                if (this.jwtService.validateToken(token, userDetails)) {
+                    UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken((Object)userDetails, null, userDetails.getAuthorities());
+                    authToken.setDetails((Object)new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication((Authentication)authToken);
+                }
+            }
+            catch (Exception ex) {
+                filterChain.doFilter((ServletRequest)request, (ServletResponse)response);
+                return;
+            }
+        }
+        filterChain.doFilter((ServletRequest)request, (ServletResponse)response);
+    }
+}
+
+// ===== com/sarg/CRM/Configuration/SecurityConfig.java =====
+package com.sarg.CRM.Configuration;
+
+import com.sarg.CRM.Configuration.JwtFilter;
+import jakarta.servlet.Filter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
+import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+public class SecurityConfig {
+    @Autowired
+    private UserDetailsService userDetailsService;
+    @Autowired
+    private JwtFilter jwtFilter;
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
+        return (SecurityFilterChain)httpSecurity.cors(Customizer.withDefaults()).csrf(csrfConfigurer -> csrfConfigurer.disable()).authorizeHttpRequests(authorizationManagerRequestMatcherRegistry -> ((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)((AuthorizeHttpRequestsConfigurer.AuthorizedUrl)authorizationManagerRequestMatcherRegistry.requestMatchers(new String[]{"/Sarg/api/user/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/employee/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/hr/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/notifications/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/attendance/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/list", "/Sarg/api/user/*.png", "/Sarg/api/user/*.jpg", "/Sarg/api/user/*.jpeg", "/Sarg/api/user/*.gif", "/Sarg/api/user/*.webp", "/Sarg/api/user/profile/**", "/profile/**", "/resume/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/list", "/Sarg/api/user/profile/**", "/profile/**", "/resume/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/final-job-applications/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/calendar/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/users/pass/**", "/Sarg/api/project/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/users/pass/logout", "/Sarg/api/leave/user/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/roles/**"})).permitAll().requestMatchers(new String[]{"/Sarg/api/user/project/**"})).permitAll().anyRequest()).authenticated()).sessionManagement(sessionManagementConfigurer -> sessionManagementConfigurer.sessionCreationPolicy(SessionCreationPolicy.STATELESS)).addFilterBefore((Filter)this.jwtFilter, UsernamePasswordAuthenticationFilter.class).build();
+    }
+
+    @Bean
+    public AuthenticationProvider authenticationProvider() {
+        DaoAuthenticationProvider daoAuthenticationProvider = new DaoAuthenticationProvider();
+        daoAuthenticationProvider.setPasswordEncoder(this.passwordEncoder());
+        daoAuthenticationProvider.setUserDetailsService(this.userDetailsService);
+        return daoAuthenticationProvider;
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
+        return authenticationConfiguration.getAuthenticationManager();
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public WebSecurityCustomizer webSecurityCustomizer() {
+        return webSecurity -> webSecurity.ignoring().requestMatchers(new String[]{"/resources/**", "/static/**", "/css/**", "/js/**", "/images/**", "/Sarg/api/user/*.png", "/Sarg/api/user/*.jpg", "/Sarg/api/user/*.jpeg", "/Sarg/api/user/*.gif", "/Sarg/api/user/*.webp"});
+    }
+}
+
+// ===== com/sarg/CRM/Configuration/WebConfig.java =====
+package com.sarg.CRM.Configuration;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class WebConfig
+implements WebMvcConfigurer {
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        registry.addResourceHandler(new String[]{"/Profile/**"}).addResourceLocations(new String[]{"classpath:/Profile/"});
+        registry.addResourceHandler(new String[]{"/resumes/**"}).addResourceLocations(new String[]{"classpath:/resumes/"});
+    }
+
+    @Bean
+    public WebMvcConfigurer corsConfigurer() {
+        return new WebMvcConfigurer(){
+
+            public void addCorsMappings(CorsRegistry registry) {
+                registry.addMapping("/**").allowedOrigins(new String[]{"http://localhost:5173"}).allowedMethods(new String[]{"GET", "POST", "PUT", "DELETE", "OPTIONS"}).allowedHeaders(new String[]{"*"});
+            }
+        };
+    }
+}
+
+// ===== com/sarg/CRM/Controller/Logincontroller.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.JWTService;
+import com.sarg.CRM.Service.LoginServices;
+import java.time.LocalDate;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/users/pass"})
+public class Logincontroller {
+    @Autowired
+    private LoginServices loginServices;
+    @Autowired
+    private JWTService jwtService;
+    @Autowired
+    private UserRepo userRepo;
+
+    @PostMapping(value={"/login"})
+    public ResponseEntity<Map<String, Object>> login(@RequestBody Users user) {
+        Map<String, Object> response = this.loginServices.login(user);
+        return ResponseEntity.status((int)((Integer)response.getOrDefault("statusCode", 500))).body(response);
+    }
+
+    @PostMapping(value={"/logout"})
+    public ResponseEntity<Map<String, Object>> logout(@RequestBody Map<String, String> payload) {
+        Map<String, Object> response = this.loginServices.logout(payload);
+        return ResponseEntity.status((int)((Integer)response.getOrDefault("statusCode", 500))).body(response);
+    }
+
+    @GetMapping(value={"/attendance-summary"})
+    public ResponseEntity<?> getAttendanceSummary(@RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date) {
+        if (date == null) {
+            date = LocalDate.now();
+        }
+        return ResponseEntity.ok(this.loginServices.getAttendanceSummary(date));
+    }
+}
+
+// ===== com/sarg/CRM/Controller/PasswordResetController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.JWTService;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/users/pass"})
+public class PasswordResetController {
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    @Autowired
+    private JWTService jwtService;
+
+    @PostMapping(value={"/reset"})
+    public ResponseEntity<Map<String, String>> reset(@RequestBody Map<String, String> map) {
+        String string = map.get("adminUsername");
+        String string2 = map.get("adminPassword");
+        String string3 = map.get("newPassword");
+        String string4 = map.get("userId");
+        if (string == null || string2 == null || string3 == null || string4 == null || !string4.matches("[0-9]{1,18}")) {
+            return PasswordResetController.reply(400, "Sagli mahiti bhara");
+        }
+        Users users = this.userRepo.findByUsername(string).orElse(null);
+        if (users == null || Boolean.FALSE.equals(users.getActive()) || !this.passwordEncoder.matches((CharSequence)string2, users.getPassword())) {
+            return PasswordResetController.reply(401, "Tumcha username kinva password chukicha aahe");
+        }
+        boolean bl = PasswordResetController.has(users, "Admin");
+        if (!bl && !PasswordResetController.has(users, "HR")) {
+            return PasswordResetController.reply(403, "Fakt HR kinva Admin password badlu shaktat");
+        }
+        if (string3.length() < 8 || string3.length() > 64) {
+            return PasswordResetController.reply(400, "Navin password 8 te 64 aksharancha hava");
+        }
+        Users users2 = this.userRepo.findById(Long.valueOf(string4)).orElse(null);
+        if (users2 == null) {
+            return PasswordResetController.reply(404, "Employee sapadla nahi");
+        }
+        if (!bl && PasswordResetController.has(users2, "Admin")) {
+            return PasswordResetController.reply(403, "Admin cha password fakt Admin badlu shakto");
+        }
+        users2.setPassword(this.passwordEncoder.encode((CharSequence)string3));
+        this.userRepo.save(users2);
+        this.jwtService.invalidateToken(users2.getUsername());
+        return PasswordResetController.reply(200, "Password badalla. Username: " + users2.getUsername());
+    }
+
+    private static boolean has(Users users, String string) {
+        for (Role role : users.getRoles()) {
+            if (!string.equalsIgnoreCase(role.getName())) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static ResponseEntity<Map<String, String>> reply(int n, String string) {
+        return ResponseEntity.status((int)n).body(Map.of("message", string));
+    }
+}
+
+// ===== com/sarg/CRM/Controller/RoleController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.RoleDto;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Service.RoleService;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/roles"})
+public class RoleController {
+    @Autowired
+    private RoleService roleService;
+
+    @PostMapping(value={"/save"})
+    public ResponseEntity<Role> addRole(@RequestBody RoleDto roleDto) {
+        Role saveRole = this.roleService.saveRole(roleDto);
+        return new ResponseEntity((Object)saveRole, (HttpStatusCode)HttpStatus.CREATED);
+    }
+
+    @GetMapping(value={"/Find"})
+    public ResponseEntity<List<Role>> getAllRoles() {
+        List<Role> roles = this.roleService.getAllRoles();
+        return new ResponseEntity(roles, (HttpStatusCode)HttpStatus.OK);
+    }
+
+    @GetMapping(value={"/{id}"})
+    public ResponseEntity<Role> getRoleByid(@PathVariable Long id) {
+        Role role = this.roleService.getRoleById(id);
+        return new ResponseEntity((Object)role, (HttpStatusCode)HttpStatus.OK);
+    }
+
+    @GetMapping(value={"/name/{name}"})
+    public ResponseEntity<Role> getRoleByName(@PathVariable String name) {
+        Role role = this.roleService.getRoleByName(name);
+        return new ResponseEntity((Object)role, (HttpStatusCode)HttpStatus.OK);
+    }
+
+    @PutMapping(value={"/update/{id}"})
+    public ResponseEntity<Role> updateRole(@PathVariable Long id, @RequestBody RoleDto roleDto) {
+        Role updateRole = this.roleService.updateRole(id, roleDto);
+        return new ResponseEntity((Object)updateRole, (HttpStatusCode)HttpStatus.OK);
+    }
+
+    @DeleteMapping(value={"/delete/{id}"})
+    public ResponseEntity<Void> deleteRole(@PathVariable Long id) {
+        this.roleService.deleteRole(id);
+        return new ResponseEntity((HttpStatusCode)HttpStatus.NO_CONTENT);
+    }
+}
+
+// ===== com/sarg/CRM/Controller/UserController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.User;
+import com.sarg.CRM.Repository.ChatGroupRepository;
+import com.sarg.CRM.Repository.UserRepository;
+import com.sarg.CRM.Service.UserService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.io.IOException;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/userid"})
+@Tag(name="User APIs", description="Read, Create, Update Delete")
+public class UserController {
+    @Autowired
+    private UserService userService;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private ChatGroupRepository chatGroupRepository;
+
+    @PostMapping(value={"/create"})
+    public User createUser(@RequestBody User user) {
+        return this.userService.createUser(user);
+    }
+
+    @GetMapping(value={"/byid/{id}"})
+    public User getUser(@PathVariable Long id) {
+        return this.userService.getUser(id);
+    }
+
+    @GetMapping(value={"all"})
+    public List<User> getAllUser() {
+        return this.userService.getAllUser();
+    }
+
+    @PutMapping(value={"/updatebyid/{id}"})
+    public User updateUser(@PathVariable Long id, @RequestBody User user) {
+        return this.userService.updateUser(id, user);
+    }
+
+    @DeleteMapping(value={"/deletebyid/{id}"})
+    public ResponseEntity<String> deleteUser(@PathVariable Long id) {
+        boolean deleted = this.userService.deleteUser(id);
+        return deleted ? ResponseEntity.ok((Object)"User deleted successfully") : ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"User not found or cannot be deleted");
+    }
+
+    @PostMapping(value={"/upload/{userId}"})
+    public ResponseEntity<String> saveProfilePicture(@PathVariable Long userId, @RequestParam MultipartFile file) {
+        try {
+            Optional userOptional = this.userRepository.findById(userId);
+            if (userOptional.isEmpty()) {
+                return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"User not found");
+            }
+            User user = (User)userOptional.get();
+            String fileName = this.userService.saveProfilePicture(file, userId);
+            user.setProfilePictureUrl(fileName);
+            this.userRepository.save(user);
+            return ResponseEntity.ok((Object)("Profile picture uploaded successfully: " + fileName));
+        }
+        catch (IOException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)"Error uploading file");
+        }
+    }
+
+    @GetMapping(value={"/view/{fileName}"})
+    public ResponseEntity<Object> getProfilePicture(@PathVariable String fileName) {
+        return this.userService.getProfilePicture(fileName);
+    }
+
+    @GetMapping(value={"/get/{userId}"})
+    public ResponseEntity<Object> getProfilePictureByUserId(@PathVariable Long userId) {
+        Optional userOptional = this.userRepository.findById(userId);
+        if (userOptional.isEmpty() || ((User)userOptional.get()).getProfilePictureUrl() == null) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"User not found");
+        }
+        try {
+            byte[] imageBytes = this.userService.getProfilePictureByUserId(userId, ((User)userOptional.get()).getProfilePictureUrl());
+            return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).body((Object)imageBytes);
+        }
+        catch (IOException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(null);
+        }
+    }
+
+    @PutMapping(value={"/update/profile/{userId}"})
+    public ResponseEntity<String> updateProfilePicture(@PathVariable Long userId, @RequestParam(value="file") MultipartFile file) {
+        Optional userOptional = this.userRepository.findById(userId);
+        if (userOptional.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"User not found");
+        }
+        User user = (User)userOptional.get();
+        try {
+            String newFileName = this.userService.updateProfilePicture(userId, file, user.getProfilePictureUrl());
+            user.setProfilePictureUrl(newFileName);
+            this.userRepository.save(user);
+            return ResponseEntity.ok((Object)("Profile picture updated successfully for user ID: " + userId));
+        }
+        catch (IOException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)"Error updating profile picture");
+        }
+    }
+
+    @DeleteMapping(value={"/delete/profile/{userId}"})
+    public ResponseEntity<Object> deleteProfilePicture(@PathVariable Long userId) {
+        Optional userOptional = this.userRepository.findById(userId);
+        if (userOptional.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"User Not found");
+        }
+        User user = (User)userOptional.get();
+        try {
+            if (user.getProfilePictureUrl() != null) {
+                this.userService.deleteProfilePicture(user.getProfilePictureUrl());
+                user.setProfilePictureUrl(null);
+                this.userRepository.save(user);
+            }
+            return ResponseEntity.ok((Object)("Profile picture deleted successfully for user ID : " + userId));
+        }
+        catch (IOException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)"Error deleting profile picture");
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/UserDetailsController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.EmployeeLeaveInfoDTO;
+import com.sarg.CRM.DTO.GenderSummaryDTO;
+import com.sarg.CRM.DTO.MonthlyPerformanceDTO;
+import com.sarg.CRM.DTO.UserDto;
+import com.sarg.CRM.DTO.UserFullProfileDTO;
+import com.sarg.CRM.DTO.UserSummaryDto;
+import com.sarg.CRM.Entity.EmployeeDetails;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.EmployeeDetailsRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.UsersService;
+import com.sarg.CRM.Utility.UploadPaths;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestTemplate;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user"})
+public class UserDetailsController {
+    @Autowired
+    private UsersService service;
+    @Autowired
+    private UserRepo usersRepo;
+    @Autowired
+    private EmployeeDetailsRepository detailsRepo;
+    @Autowired
+    private RestTemplate restTemplate;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @PostMapping(value={"/register"}, consumes={"multipart/form-data"})
+    public ResponseEntity<Map<String, Object>> registerUser(@ModelAttribute UserDto userDto) {
+        try {
+            Map<String, Object> response = this.service.registerUser(userDto);
+            int statusCode = (Integer)response.get("statusCode");
+            return ResponseEntity.status((int)statusCode).body(response);
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(this.service.createResponse(500, "Registration failed: " + e.getMessage(), "User Panel", (Object)null));
+        }
+    }
+
+    @GetMapping(value={"/list"})
+    public ResponseEntity<Map<String, Object>> getUserSummaryList(HttpServletRequest request) {
+        Map<String, Object> response = this.service.findUserListSummary(request);
+        return ResponseEntity.status((int)((Integer)response.get("statusCode"))).body(response);
+    }
+
+    @GetMapping(value={"/profile/{filename:.+}"})
+    public ResponseEntity<byte[]> serveProfileImage(@PathVariable String filename) {
+        try {
+            Resource resource = UploadPaths.find(UploadPaths.profile(filename), "Profile/" + filename);
+            if (!resource.exists()) {
+                return ResponseEntity.notFound().build();
+            }
+            byte[] fileBytes = resource.getInputStream().readAllBytes();
+            String contentType = Files.probeContentType(Paths.get(filename, new String[0]));
+            if (contentType == null) {
+                contentType = "application/octet-stream";
+            }
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.parseMediaType((String)contentType));
+            headers.setContentDisposition(ContentDisposition.inline().filename(filename).build());
+            return new ResponseEntity((Object)fileBytes, (MultiValueMap)headers, (HttpStatusCode)HttpStatus.OK);
+        }
+        catch (IOException e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().build();
+        }
+    }
+
+    @GetMapping(value={"/getbyUserId/{id}"})
+    public ResponseEntity<UserSummaryDto> getUserDto(@PathVariable Long id, HttpServletRequest request) {
+        String filename;
+        UserSummaryDto dto = this.service.getUserProfileById(id);
+        if (dto == null) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).build();
+        }
+        String baseUrl = request.getScheme() + "://" + request.getServerName() + ":" + request.getServerPort();
+        if (dto.getProfilePath() != null) {
+            filename = Paths.get(dto.getProfilePath(), new String[0]).getFileName().toString();
+            dto.setProfilePath(baseUrl + "/Sarg/api/user/user-image/" + filename);
+        }
+        if (dto.getResumePath() != null) {
+            filename = Paths.get(dto.getResumePath(), new String[0]).getFileName().toString();
+            dto.setResumePath(baseUrl + "/Sarg/api/user/resume/" + filename);
+        }
+        return ResponseEntity.ok((Object)dto);
+    }
+
+    @GetMapping(value={"/user-image/{filename:.+}"})
+    public ResponseEntity<byte[]> fetchUserProfileImage(@PathVariable String filename) throws IOException {
+        Resource resource = UploadPaths.find(UploadPaths.profile(filename), "Profile/" + filename);
+        if (!resource.exists()) {
+            return ResponseEntity.notFound().build();
+        }
+        byte[] fileBytes = resource.getInputStream().readAllBytes();
+        String mimeType = Files.probeContentType(Paths.get(filename, new String[0]));
+        if (mimeType == null) {
+            mimeType = "application/octet-stream";
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType((String)mimeType));
+        headers.setContentDisposition(ContentDisposition.inline().filename(filename).build());
+        return new ResponseEntity((Object)fileBytes, (MultiValueMap)headers, (HttpStatusCode)HttpStatus.OK);
+    }
+
+    @GetMapping(value={"/resume/{filename:.+}"})
+    public ResponseEntity<byte[]> getResume(@PathVariable String filename) throws IOException {
+        Resource resource = UploadPaths.find(UploadPaths.resume(filename), "resumes/" + filename);
+        if (!resource.exists()) {
+            return ResponseEntity.notFound().build();
+        }
+        byte[] fileBytes = resource.getInputStream().readAllBytes();
+        String mimeType = Files.probeContentType(Paths.get(filename, new String[0]));
+        if (mimeType == null) {
+            mimeType = "application/octet-stream";
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType((String)mimeType));
+        headers.setContentDisposition(ContentDisposition.inline().filename(filename).build());
+        return new ResponseEntity((Object)fileBytes, (MultiValueMap)headers, (HttpStatusCode)HttpStatus.OK);
+    }
+
+    @GetMapping(value={"/team"})
+    public ResponseEntity<Map<String, Object>> getTeamMembers(Authentication authentication) {
+        if (authentication == null) {
+            return new ResponseEntity(Map.of("statusCode", 401, "message", "Authentication is required", "panel", "Team Leader Panel", "data", null), (HttpStatusCode)HttpStatus.UNAUTHORIZED);
+        }
+        try {
+            Map<String, Object> response = this.service.getTeamMembers(authentication);
+            return new ResponseEntity(response, (HttpStatusCode)HttpStatus.valueOf((int)((Integer)response.get("statusCode"))));
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+            return new ResponseEntity(Map.of("statusCode", 500, "message", "Error fetching team members: " + e.getMessage(), "panel", "Team Leader Panel", "data", null), (HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @PutMapping(value={"/updatebyuserId/{userId}"}, consumes={"multipart/form-data"})
+    public ResponseEntity<Map<String, Object>> updateUser(@PathVariable Long userId, @ModelAttribute UserDto userDto) {
+        try {
+            Map<String, Object> response = this.service.updateUser(userId, userDto);
+            int statusCode = (Integer)response.get("statusCode");
+            return ResponseEntity.status((int)statusCode).body(response);
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(this.service.createResponse(500, "Update failed: " + e.getMessage(), "User Panel", (Object)null));
+        }
+    }
+
+    @DeleteMapping(value={"/deleteByUserId/{userId}"})
+    public ResponseEntity<Map<String, Object>> deleteUser(@PathVariable Long userId) {
+        try {
+            return ResponseEntity.ok(this.service.deleteUser(userId));
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(this.service.createResponse(500, "Delete failed: " + e.getMessage(), "User Panel", (Object)null));
+        }
+    }
+
+    @GetMapping(value={"/team-leaders"})
+    public List<Object[]> getTeamLeaders() {
+        return this.service.getAllTeamLeaders();
+    }
+
+    @GetMapping(value={"/{userId}/profile"})
+    public UserFullProfileDTO getUserProfile(@PathVariable Long userId) {
+        return this.service.getFullProfile(userId);
+    }
+
+    @GetMapping(value={"/{userId}/performance"})
+    public List<MonthlyPerformanceDTO> getMonthlyPerformance(@PathVariable Long userId) {
+        return this.service.getPerformanceByUserId(userId);
+    }
+
+    @GetMapping(value={"/users/gender-count"})
+    public GenderSummaryDTO getGenderSummary() {
+        return this.service.getGenderSummary();
+    }
+
+    @GetMapping(value={"/counts"})
+    public ResponseEntity<Map<String, Object>> getDashboardData() {
+        Map<String, Object> data = this.service.getEmployeeDashboardStats();
+        return ResponseEntity.ok(data);
+    }
+
+    @GetMapping(value={"/assigned-team-members/{teamLeaderId}"})
+    public ResponseEntity<List<Map<String, Object>>> getAssignedTeamMembersByTeamLeaderId(@PathVariable Long teamLeaderId) {
+        List<Map<String, Object>> members = this.service.getAssignedTeamMembersByTeamLeaderId(teamLeaderId);
+        return ResponseEntity.ok(members);
+    }
+
+    @GetMapping(value={"/{userId}/verification-form"})
+    public ResponseEntity<?> getVerificationFormData(@PathVariable Long userId) {
+        Users user = this.usersRepo.findById(userId).orElse(null);
+        if (user == null) {
+            return ResponseEntity.status((int)404).body((Object)("User not found with id: " + userId));
+        }
+        Optional<EmployeeDetails> detailsOpt = this.detailsRepo.findByUserId(userId);
+        return ResponseEntity.ok((Object)new VerificationFormResponse(user, detailsOpt.orElse(null)));
+    }
+
+    @PostMapping(value={"/{userId}/verification-pdf"})
+    public void generatePdf(@PathVariable Long userId, @RequestBody EmployeeLeaveInfoDTO hrDetails, HttpServletResponse response) {
+        this.service.saveDetailsAndGeneratePdf(userId, hrDetails, response);
+    }
+
+    @GetMapping(value={"/profile-picture/{userId}"})
+    public ResponseEntity<?> getProfileImage(@PathVariable Long userId) {
+        return this.service.getProfileImage(userId);
+    }
+
+    @GetMapping(value={"/fetch-resume/{userId}"})
+    public ResponseEntity<?> getResume(@PathVariable Long userId) {
+        return this.service.getResume(userId);
+    }
+
+    public static class VerificationFormResponse {
+        private Users user;
+        private EmployeeDetails details;
+
+        public VerificationFormResponse(Users user, EmployeeDetails details) {
+            this.user = user;
+            this.details = details;
+        }
+
+        public Users getUser() {
+            return this.user;
+        }
+
+        public EmployeeDetails getDetails() {
+            return this.details;
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/UserFormBinding.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Controller.UserDetailsController;
+import java.beans.PropertyEditor;
+import java.beans.PropertyEditorSupport;
+import java.sql.Date;
+import java.util.function.Function;
+import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.InitBinder;
+
+@ControllerAdvice(assignableTypes={UserDetailsController.class})
+public class UserFormBinding {
+    @InitBinder
+    public void emptyValuesAsNull(WebDataBinder binder) {
+        binder.registerCustomEditor(Long.class, (PropertyEditor)UserFormBinding.editor(Long::valueOf));
+        binder.registerCustomEditor(Integer.class, (PropertyEditor)UserFormBinding.editor(Integer::valueOf));
+        binder.registerCustomEditor(Date.class, (PropertyEditor)UserFormBinding.editor(Date::valueOf));
+    }
+
+    private static PropertyEditorSupport editor(final Function<String, Object> parse) {
+        return new PropertyEditorSupport(){
+
+            @Override
+            public void setAsText(String text) {
+                String value = text == null ? "" : text.trim();
+                boolean empty = value.isEmpty() || value.equals("NaN") || value.equals("null") || value.equals("undefined");
+                this.setValue(empty ? null : parse.apply(value));
+            }
+        };
+    }
+}
+
+// ===== com/sarg/CRM/DTO/OtpRequest.java =====
+package com.sarg.CRM.DTO;
+
+public class OtpRequest {
+    private String email;
+    private String otp;
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getOtp() {
+        return this.otp;
+    }
+
+    public void setOtp(String otp) {
+        this.otp = otp;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/RoleDistributionDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class RoleDistributionDTO {
+    private String designation;
+    private long count;
+    private double percentage;
+
+    public RoleDistributionDTO(String designation, long count, double percentage) {
+        this.designation = designation;
+        this.count = count;
+        this.percentage = percentage;
+    }
+
+    public RoleDistributionDTO() {
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public long getCount() {
+        return this.count;
+    }
+
+    public void setCount(long count) {
+        this.count = count;
+    }
+
+    public double getPercentage() {
+        return this.percentage;
+    }
+
+    public void setPercentage(double percentage) {
+        this.percentage = percentage;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/RoleDto.java =====
+package com.sarg.CRM.DTO;
+
+public class RoleDto {
+    private Long id;
+    private String name;
+    private String description;
+
+    public RoleDto(Long id, String name, String description) {
+        this.id = id;
+        this.name = name;
+        this.description = description;
+    }
+
+    public RoleDto() {
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/UserAttendanceDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+public class UserAttendanceDTO {
+    private LocalDate date;
+    private String status;
+    private Double workHours;
+    private LocalDateTime loginTime;
+    private LocalDateTime logoutTime;
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public Double getWorkHours() {
+        return this.workHours;
+    }
+
+    public void setWorkHours(Double workHours) {
+        this.workHours = workHours;
+    }
+
+    public LocalDateTime getLoginTime() {
+        return this.loginTime;
+    }
+
+    public void setLoginTime(LocalDateTime loginTime) {
+        this.loginTime = loginTime;
+    }
+
+    public LocalDateTime getLogoutTime() {
+        return this.logoutTime;
+    }
+
+    public void setLogoutTime(LocalDateTime logoutTime) {
+        this.logoutTime = logoutTime;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/UserDto.java =====
+package com.sarg.CRM.DTO;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.sarg.CRM.DTO.CommonDto;
+import java.sql.Date;
+import org.springframework.web.multipart.MultipartFile;
+
+public class UserDto
+extends CommonDto {
+    private String firstname;
+    private String lastname;
+    private String address;
+    private String mobile;
+    private String email;
+    private String gender;
+    private Long roleId;
+    private Integer age;
+    private Date birthDate;
+    private Date joiningDate;
+    private String salary;
+    private String username;
+    @JsonProperty(value="password")
+    private String password;
+    private Long teamLeaderId;
+    private boolean isAssignedOnProject;
+    private MultipartFile profile;
+    private MultipartFile resume;
+    private String internshipStatus;
+    private String payrollStatus;
+    private String bloodGroup;
+    private String maritalStatus;
+    private String designation;
+    private String experience;
+    private String degree;
+    private String certificate;
+    private String skill;
+    private String argentContect;
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getLastname() {
+        return this.lastname;
+    }
+
+    public void setLastname(String lastname) {
+        this.lastname = lastname;
+    }
+
+    public String getAddress() {
+        return this.address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
+    }
+
+    public String getMobile() {
+        return this.mobile;
+    }
+
+    public void setMobile(String mobile) {
+        this.mobile = mobile;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getGender() {
+        return this.gender;
+    }
+
+    public void setGender(String gender) {
+        this.gender = gender;
+    }
+
+    public Long getRoleId() {
+        return this.roleId;
+    }
+
+    public void setRoleId(Long roleId) {
+        this.roleId = roleId;
+    }
+
+    public Integer getAge() {
+        return this.age;
+    }
+
+    public void setAge(Integer age) {
+        this.age = age;
+    }
+
+    public Date getBirthDate() {
+        return this.birthDate;
+    }
+
+    public void setBirthDate(Date birthDate) {
+        this.birthDate = birthDate;
+    }
+
+    public Date getJoiningDate() {
+        return this.joiningDate;
+    }
+
+    public void setJoiningDate(Date joiningDate) {
+        this.joiningDate = joiningDate;
+    }
+
+    public String getSalary() {
+        return this.salary;
+    }
+
+    public void setSalary(String salary) {
+        this.salary = salary;
+    }
+
+    public String getUsername() {
+        return this.username;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
+    public String getPassword() {
+        return this.password;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
+    }
+
+    public Long getTeamLeaderId() {
+        return this.teamLeaderId;
+    }
+
+    public void setTeamLeaderId(Long teamLeaderId) {
+        this.teamLeaderId = teamLeaderId;
+    }
+
+    public boolean isAssignedOnProject() {
+        return this.isAssignedOnProject;
+    }
+
+    public void setAssignedOnProject(boolean assignedOnProject) {
+        this.isAssignedOnProject = assignedOnProject;
+    }
+
+    public MultipartFile getProfile() {
+        return this.profile;
+    }
+
+    public void setProfile(MultipartFile profile) {
+        this.profile = profile;
+    }
+
+    public MultipartFile getResume() {
+        return this.resume;
+    }
+
+    public void setResume(MultipartFile resume) {
+        this.resume = resume;
+    }
+
+    public String getBloodGroup() {
+        return this.bloodGroup;
+    }
+
+    public void setBloodGroup(String bloodGroup) {
+        this.bloodGroup = bloodGroup;
+    }
+
+    public String getMaritalStatus() {
+        return this.maritalStatus;
+    }
+
+    public void setMaritalStatus(String maritalStatus) {
+        this.maritalStatus = maritalStatus;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public String getExperience() {
+        return this.experience;
+    }
+
+    public void setExperience(String experience) {
+        this.experience = experience;
+    }
+
+    public String getDegree() {
+        return this.degree;
+    }
+
+    public void setDegree(String degree) {
+        this.degree = degree;
+    }
+
+    public String getCertificate() {
+        return this.certificate;
+    }
+
+    public void setCertificate(String certificate) {
+        this.certificate = certificate;
+    }
+
+    public String getSkill() {
+        return this.skill;
+    }
+
+    public void setSkill(String skill) {
+        this.skill = skill;
+    }
+
+    public String getArgentContect() {
+        return this.argentContect;
+    }
+
+    public void setArgentContect(String argentContect) {
+        this.argentContect = argentContect;
+    }
+
+    public String getInternshipStatus() {
+        return this.internshipStatus;
+    }
+
+    public void setInternshipStatus(String internshipStatus) {
+        this.internshipStatus = internshipStatus;
+    }
+
+    public String getPayrollStatus() {
+        return this.payrollStatus;
+    }
+
+    public void setPayrollStatus(String payrollStatus) {
+        this.payrollStatus = payrollStatus;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/UserFullProfileDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.AttendanceDTO;
+import com.sarg.CRM.DTO.MonthlyPerformanceDTO;
+import com.sarg.CRM.DTO.TaskDto;
+import java.time.LocalDate;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+
+public class UserFullProfileDTO {
+    private Long id;
+    private String fullName;
+    private String designation;
+    private LocalDate birthDate;
+    private String mobile;
+    private Date joiningDate;
+    private String bloodGroup;
+    private String experience;
+    private String profileImageBase64;
+    private Map<String, Integer> monthlySalaryStatus;
+    private List<AttendanceDTO> attendance;
+    private List<MonthlyPerformanceDTO> performance;
+    private List<TaskDto> tasks;
+
+    public Map<String, Integer> getMonthlySalaryStatus() {
+        return this.monthlySalaryStatus;
+    }
+
+    public void setMonthlySalaryStatus(Map<String, Integer> monthlySalaryStatus) {
+        this.monthlySalaryStatus = monthlySalaryStatus;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getFullName() {
+        return this.fullName;
+    }
+
+    public void setFullName(String fullName) {
+        this.fullName = fullName;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public LocalDate getBirthDate() {
+        return this.birthDate;
+    }
+
+    public void setBirthDate(LocalDate birthDate) {
+        this.birthDate = birthDate;
+    }
+
+    public String getMobile() {
+        return this.mobile;
+    }
+
+    public void setMobile(String mobile) {
+        this.mobile = mobile;
+    }
+
+    public Date getJoiningDate() {
+        return this.joiningDate;
+    }
+
+    public void setJoiningDate(Date joiningDate) {
+        this.joiningDate = joiningDate;
+    }
+
+    public String getBloodGroup() {
+        return this.bloodGroup;
+    }
+
+    public void setBloodGroup(String bloodGroup) {
+        this.bloodGroup = bloodGroup;
+    }
+
+    public String getExperience() {
+        return this.experience;
+    }
+
+    public void setExperience(String experience) {
+        this.experience = experience;
+    }
+
+    public String getProfileImageBase64() {
+        return this.profileImageBase64;
+    }
+
+    public void setProfileImageBase64(String profileImageBase64) {
+        this.profileImageBase64 = profileImageBase64;
+    }
+
+    public List<AttendanceDTO> getAttendance() {
+        return this.attendance;
+    }
+
+    public void setAttendance(List<AttendanceDTO> attendance) {
+        this.attendance = attendance;
+    }
+
+    public List<MonthlyPerformanceDTO> getPerformance() {
+        return this.performance;
+    }
+
+    public void setPerformance(List<MonthlyPerformanceDTO> performance) {
+        this.performance = performance;
+    }
+
+    public List<TaskDto> getTasks() {
+        return this.tasks;
+    }
+
+    public void setTasks(List<TaskDto> tasks) {
+        this.tasks = tasks;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/UserMonthlyReportDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.DailyAttendanceDTO;
+import java.util.ArrayList;
+import java.util.List;
+
+public class UserMonthlyReportDTO {
+    private Long userId;
+    private String firstname;
+    private String designation;
+    private String role;
+    private int month;
+    private int year;
+    private List<DailyAttendanceDTO> dailyAttendance;
+    private long totalWorkingDays;
+    private double totalWorkHours;
+    private long totalWorkedMinutes;
+    private String totalWorkedTimeFormatted;
+    private double totalOvertime;
+    private long presentDays;
+    private long absentDays;
+    private long leaveDays;
+    private List<DailyAttendanceDTO> dailyList = new ArrayList<DailyAttendanceDTO>();
+
+    public UserMonthlyReportDTO() {
+    }
+
+    public UserMonthlyReportDTO(Long userId, String firstname, String designation, String role, int month, int year, List<DailyAttendanceDTO> dailyAttendance, long totalWorkingDays, double totalWorkHours, long totalWorkedMinutes, String totalWorkedTimeFormatted, double totalOvertime, long presentDays, long absentDays, long leaveDays) {
+        this.userId = userId;
+        this.firstname = firstname;
+        this.designation = designation;
+        this.role = role;
+        this.month = month;
+        this.year = year;
+        this.dailyAttendance = dailyAttendance;
+        this.totalWorkingDays = totalWorkingDays;
+        this.totalWorkHours = totalWorkHours;
+        this.totalWorkedMinutes = totalWorkedMinutes;
+        this.totalWorkedTimeFormatted = totalWorkedTimeFormatted;
+        this.totalOvertime = totalOvertime;
+        this.presentDays = presentDays;
+        this.absentDays = absentDays;
+        this.leaveDays = leaveDays;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public String getRole() {
+        return this.role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
+    }
+
+    public int getMonth() {
+        return this.month;
+    }
+
+    public void setMonth(int month) {
+        this.month = month;
+    }
+
+    public int getYear() {
+        return this.year;
+    }
+
+    public void setYear(int year) {
+        this.year = year;
+    }
+
+    public List<DailyAttendanceDTO> getDailyAttendance() {
+        return this.dailyAttendance;
+    }
+
+    public void setDailyAttendance(List<DailyAttendanceDTO> dailyAttendance) {
+        this.dailyAttendance = dailyAttendance;
+    }
+
+    public long getTotalWorkingDays() {
+        return this.totalWorkingDays;
+    }
+
+    public void setTotalWorkingDays(long totalWorkingDays) {
+        this.totalWorkingDays = totalWorkingDays;
+    }
+
+    public double getTotalWorkHours() {
+        return this.totalWorkHours;
+    }
+
+    public void setTotalWorkHours(double totalWorkHours) {
+        this.totalWorkHours = totalWorkHours;
+    }
+
+    public long getTotalWorkedMinutes() {
+        return this.totalWorkedMinutes;
+    }
+
+    public void setTotalWorkedMinutes(long totalWorkedMinutes) {
+        this.totalWorkedMinutes = totalWorkedMinutes;
+    }
+
+    public String getTotalWorkedTimeFormatted() {
+        return this.totalWorkedTimeFormatted;
+    }
+
+    public void setTotalWorkedTimeFormatted(String totalWorkedTimeFormatted) {
+        this.totalWorkedTimeFormatted = totalWorkedTimeFormatted;
+    }
+
+    public double getTotalOvertime() {
+        return this.totalOvertime;
+    }
+
+    public void setTotalOvertime(double totalOvertime) {
+        this.totalOvertime = totalOvertime;
+    }
+
+    public long getPresentDays() {
+        return this.presentDays;
+    }
+
+    public void setPresentDays(long presentDays) {
+        this.presentDays = presentDays;
+    }
+
+    public long getAbsentDays() {
+        return this.absentDays;
+    }
+
+    public void setAbsentDays(long absentDays) {
+        this.absentDays = absentDays;
+    }
+
+    public long getLeaveDays() {
+        return this.leaveDays;
+    }
+
+    public void setLeaveDays(long leaveDays) {
+        this.leaveDays = leaveDays;
+    }
+
+    public List<DailyAttendanceDTO> getDailyList() {
+        return this.dailyList;
+    }
+
+    public void setDailyList(List<DailyAttendanceDTO> dailyList) {
+        this.dailyList = dailyList;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/UserSummaryDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.util.Date;
+
+public class UserSummaryDto {
+    private Long userId;
+    private String firstname;
+    private String lastname;
+    private String address;
+    private String mobile;
+    private String email;
+    private String gender;
+    private Long roleId;
+    private Integer age;
+    private Date birthDate;
+    private Date joiningDate;
+    private String salary;
+    private Long teamLeaderId;
+    private String teamLeaderName;
+    private String profilePath;
+    private String resumePath;
+    private String internshipStatus;
+    private String payrollStatus;
+    private String bloodGroup;
+    private String maritalStatus;
+    private String designation;
+    private String experience;
+    private String degree;
+    private String certificate;
+    private String skill;
+    private String argentContect;
+    private String username;
+    private String roleName;
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getLastname() {
+        return this.lastname;
+    }
+
+    public void setLastname(String lastname) {
+        this.lastname = lastname;
+    }
+
+    public String getAddress() {
+        return this.address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
+    }
+
+    public String getMobile() {
+        return this.mobile;
+    }
+
+    public void setMobile(String mobile) {
+        this.mobile = mobile;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getGender() {
+        return this.gender;
+    }
+
+    public void setGender(String gender) {
+        this.gender = gender;
+    }
+
+    public Long getRoleId() {
+        return this.roleId;
+    }
+
+    public void setRoleId(Long roleId) {
+        this.roleId = roleId;
+    }
+
+    public Integer getAge() {
+        return this.age;
+    }
+
+    public void setAge(Integer age) {
+        this.age = age;
+    }
+
+    public Date getBirthDate() {
+        return this.birthDate;
+    }
+
+    public void setBirthDate(Date birthDate) {
+        this.birthDate = birthDate;
+    }
+
+    public Date getJoiningDate() {
+        return this.joiningDate;
+    }
+
+    public void setJoiningDate(Date joiningDate) {
+        this.joiningDate = joiningDate;
+    }
+
+    public String getSalary() {
+        return this.salary;
+    }
+
+    public void setSalary(String salary) {
+        this.salary = salary;
+    }
+
+    public Long getTeamLeaderId() {
+        return this.teamLeaderId;
+    }
+
+    public void setTeamLeaderId(Long teamLeaderId) {
+        this.teamLeaderId = teamLeaderId;
+    }
+
+    public String getTeamLeaderName() {
+        return this.teamLeaderName;
+    }
+
+    public void setTeamLeaderName(String teamLeaderName) {
+        this.teamLeaderName = teamLeaderName;
+    }
+
+    public String getProfilePath() {
+        return this.profilePath;
+    }
+
+    public void setProfilePath(String profilePath) {
+        this.profilePath = profilePath;
+    }
+
+    public String getResumePath() {
+        return this.resumePath;
+    }
+
+    public void setResumePath(String resumePath) {
+        this.resumePath = resumePath;
+    }
+
+    public String getInternshipStatus() {
+        return this.internshipStatus;
+    }
+
+    public void setInternshipStatus(String internshipStatus) {
+        this.internshipStatus = internshipStatus;
+    }
+
+    public String getPayrollStatus() {
+        return this.payrollStatus;
+    }
+
+    public void setPayrollStatus(String payrollStatus) {
+        this.payrollStatus = payrollStatus;
+    }
+
+    public String getBloodGroup() {
+        return this.bloodGroup;
+    }
+
+    public void setBloodGroup(String bloodGroup) {
+        this.bloodGroup = bloodGroup;
+    }
+
+    public String getMaritalStatus() {
+        return this.maritalStatus;
+    }
+
+    public void setMaritalStatus(String maritalStatus) {
+        this.maritalStatus = maritalStatus;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public String getExperience() {
+        return this.experience;
+    }
+
+    public void setExperience(String experience) {
+        this.experience = experience;
+    }
+
+    public String getDegree() {
+        return this.degree;
+    }
+
+    public void setDegree(String degree) {
+        this.degree = degree;
+    }
+
+    public String getCertificate() {
+        return this.certificate;
+    }
+
+    public void setCertificate(String certificate) {
+        this.certificate = certificate;
+    }
+
+    public String getSkill() {
+        return this.skill;
+    }
+
+    public void setSkill(String skill) {
+        this.skill = skill;
+    }
+
+    public String getArgentContect() {
+        return this.argentContect;
+    }
+
+    public void setArgentContect(String argentContect) {
+        this.argentContect = argentContect;
+    }
+
+    public String getUsername() {
+        return this.username;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
+    public String getRoleName() {
+        return this.roleName;
+    }
+
+    public void setRoleName(String roleName) {
+        this.roleName = roleName;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Role.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.Table;
+import java.util.Set;
+
+@Entity
+@Table(name="role")
+public class Role {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String name;
+    private String description;
+    @ManyToMany(mappedBy="roles")
+    @JsonIgnore
+    private Set<Users> users;
+
+    public Role(Long id, String name, String description) {
+        this.id = id;
+        this.name = name;
+        this.description = description;
+    }
+
+    public Role() {
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public Set<Users> getUsers() {
+        return this.users;
+    }
+
+    public void setUsers(Set<Users> users) {
+        this.users = users;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/User.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.sarg.CRM.Entity.ChatGroup;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.ManyToMany;
+import java.util.List;
+
+@Entity
+public class User {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String username;
+    private String email;
+    private String password;
+    private String profilePictureUrl;
+    @ManyToMany(mappedBy="members")
+    @JsonIgnore
+    private List<ChatGroup> groups;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getUsername() {
+        return this.username;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getPassword() {
+        return this.password;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
+    }
+
+    public List<ChatGroup> getGroups() {
+        return this.groups;
+    }
+
+    public void setGroups(List<ChatGroup> groups) {
+        this.groups = groups;
+    }
+
+    public String getProfilePictureUrl() {
+        return this.profilePictureUrl;
+    }
+
+    public void setProfilePictureUrl(String profilePictureUrl) {
+        this.profilePictureUrl = profilePictureUrl;
+    }
+
+    public boolean equals(Object o) {
+        if (o == this) {
+            return true;
+        }
+        if (!(o instanceof User)) {
+            return false;
+        }
+        User other = (User)o;
+        if (!other.canEqual(this)) {
+            return false;
+        }
+        Long this$id = this.getId();
+        Long other$id = other.getId();
+        if (this$id == null ? other$id != null : !((Object)this$id).equals(other$id)) {
+            return false;
+        }
+        String this$username = this.getUsername();
+        String other$username = other.getUsername();
+        if (this$username == null ? other$username != null : !this$username.equals(other$username)) {
+            return false;
+        }
+        String this$email = this.getEmail();
+        String other$email = other.getEmail();
+        if (this$email == null ? other$email != null : !this$email.equals(other$email)) {
+            return false;
+        }
+        String this$password = this.getPassword();
+        String other$password = other.getPassword();
+        if (this$password == null ? other$password != null : !this$password.equals(other$password)) {
+            return false;
+        }
+        String this$profilePictureUrl = this.getProfilePictureUrl();
+        String other$profilePictureUrl = other.getProfilePictureUrl();
+        if (this$profilePictureUrl == null ? other$profilePictureUrl != null : !this$profilePictureUrl.equals(other$profilePictureUrl)) {
+            return false;
+        }
+        List<ChatGroup> this$groups = this.getGroups();
+        List<ChatGroup> other$groups = other.getGroups();
+        return !(this$groups == null ? other$groups != null : !((Object)this$groups).equals(other$groups));
+    }
+
+    protected boolean canEqual(Object other) {
+        return other instanceof User;
+    }
+
+    public int hashCode() {
+        int PRIME = 59;
+        int result = 1;
+        Long $id = this.getId();
+        result = result * 59 + ($id == null ? 43 : ((Object)$id).hashCode());
+        String $username = this.getUsername();
+        result = result * 59 + ($username == null ? 43 : $username.hashCode());
+        String $email = this.getEmail();
+        result = result * 59 + ($email == null ? 43 : $email.hashCode());
+        String $password = this.getPassword();
+        result = result * 59 + ($password == null ? 43 : $password.hashCode());
+        String $profilePictureUrl = this.getProfilePictureUrl();
+        result = result * 59 + ($profilePictureUrl == null ? 43 : $profilePictureUrl.hashCode());
+        List<ChatGroup> $groups = this.getGroups();
+        result = result * 59 + ($groups == null ? 43 : ((Object)$groups).hashCode());
+        return result;
+    }
+
+    public String toString() {
+        return "User(id=" + this.getId() + ", username=" + this.getUsername() + ", email=" + this.getEmail() + ", password=" + this.getPassword() + ", profilePictureUrl=" + this.getProfilePictureUrl() + ", groups=" + String.valueOf(this.getGroups()) + ")";
+    }
+}
+
+// ===== com/sarg/CRM/Entity/UserPrincipal.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.Users;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Optional;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetails;
+
+public class UserPrincipal
+implements UserDetails {
+    private Long id;
+    private Optional<Users> user;
+
+    public UserPrincipal(Optional<Users> user) {
+        this.user = user;
+    }
+
+    public Collection<? extends GrantedAuthority> getAuthorities() {
+        ArrayList<SimpleGrantedAuthority> authorities = new ArrayList<SimpleGrantedAuthority>();
+        authorities.add(new SimpleGrantedAuthority("USER"));
+        this.user.ifPresent(u -> u.getRoles().forEach(r -> authorities.add(new SimpleGrantedAuthority(r.getName()))));
+        return authorities;
+    }
+
+    public String getPassword() {
+        return this.user.get().getPassword();
+    }
+
+    public String getUsername() {
+        return this.user.get().getUsername();
+    }
+
+    public boolean isAccountNonExpired() {
+        return true;
+    }
+
+    public boolean isAccountNonLocked() {
+        return true;
+    }
+
+    public boolean isCredentialsNonExpired() {
+        return true;
+    }
+
+    public boolean isEnabled() {
+        return true;
+    }
+
+    public Optional<Users> getUser() {
+        return this.user;
+    }
+
+    public void setUser(Optional<Users> user) {
+        this.user = user;
+    }
+
+    public Long getId() {
+        return this.user.map(Users::getId).orElse(this.id);
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Users.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.sarg.CRM.Entity.CommonBaseModel;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Task;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import jakarta.persistence.Temporal;
+import jakarta.persistence.TemporalType;
+import jakarta.persistence.Transient;
+import java.io.Serializable;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetails;
+
+@Entity
+@Table(name="users")
+public class Users
+extends CommonBaseModel
+implements UserDetails {
+    @Column
+    private String firstname;
+    @Column
+    private String lastname;
+    @Column
+    private String address;
+    @Column
+    private String mobile;
+    @Column
+    private String email;
+    @Column
+    private String gender;
+    @Column
+    private Integer age;
+    @Column
+    private LocalDate birthDate;
+    @Column
+    @Temporal(value=TemporalType.DATE)
+    private Date joiningDate;
+    @Column
+    private String bloodGroup;
+    @Column
+    private String maritalStatus;
+    @Column
+    private String designation;
+    @Column(nullable=true)
+    private String department;
+    @Column
+    private String experience;
+    @Column
+    private String degree;
+    @Column
+    private String certificate;
+    @Column
+    private String skill;
+    @Column
+    private String argentContect;
+    @Column
+    private String salary;
+    @Column(name="profile_path")
+    private String profilePath;
+    @Column(name="resume_path")
+    private String resumePath;
+    @ManyToMany(fetch=FetchType.EAGER)
+    @JsonIgnoreProperties(value={"users"})
+    @JoinTable(name="users_roles", joinColumns={@JoinColumn(name="user_id", referencedColumnName="id")}, inverseJoinColumns={@JoinColumn(name="role_id", referencedColumnName="id")})
+    private Set<Role> roles = new HashSet<Role>();
+    @Column(name="internship_status")
+    private String internshipStatus;
+    @ManyToOne
+    @JoinColumn(name="team_leader_id")
+    private Users teamLeader;
+    @Transient
+    private boolean isAssignedOnProject;
+    @Column(unique=true, nullable=false)
+    private String username;
+    @Column(nullable=false)
+    private String password;
+    @OneToMany(mappedBy="leader")
+    private List<Project> ledProjects;
+    @ManyToMany(mappedBy="assignedTeamMembers")
+    private List<Project> teamProjects;
+    @Column(name="payroll_status")
+    private String payrollStatus;
+    @Column(name="total_leaves")
+    private Integer totallevaes = 24;
+    @Column(name="taken_leaves")
+    private Integer takenleaves = 0;
+    @Column(name="balance_leaves")
+    private Integer balanceleave = 24;
+    @Column(name="active", nullable=false)
+    private Boolean active = true;
+    @OneToMany(mappedBy="assignedTo")
+    private List<Task> assignedTasks;
+
+    public String getUsername() {
+        return this.username;
+    }
+
+    public String getPassword() {
+        return this.password;
+    }
+
+    public Collection<? extends GrantedAuthority> getAuthorities() {
+        return this.roles.stream().map(role -> (GrantedAuthority & Serializable)() -> role.getName()).toList();
+    }
+
+    public boolean isAccountNonExpired() {
+        return true;
+    }
+
+    public boolean isAccountNonLocked() {
+        return true;
+    }
+
+    public boolean isCredentialsNonExpired() {
+        return true;
+    }
+
+    public boolean isEnabled() {
+        return true;
+    }
+
+    public void setBalanceleave(int balanceleave) {
+        this.balanceleave = balanceleave;
+    }
+
+    @Override
+    public Long getId() {
+        return super.getId();
+    }
+
+    @Override
+    public void setId(Long id) {
+        super.setId(id);
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getLastname() {
+        return this.lastname;
+    }
+
+    public void setLastname(String lastname) {
+        this.lastname = lastname;
+    }
+
+    public String getAddress() {
+        return this.address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
+    }
+
+    public String getMobile() {
+        return this.mobile;
+    }
+
+    public void setMobile(String mobile) {
+        this.mobile = mobile;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getGender() {
+        return this.gender;
+    }
+
+    public void setGender(String gender) {
+        this.gender = gender;
+    }
+
+    public Integer getAge() {
+        return this.age;
+    }
+
+    public void setAge(Integer age) {
+        this.age = age;
+    }
+
+    public LocalDate getBirthDate() {
+        return this.birthDate;
+    }
+
+    public void setBirthDate(LocalDate birthDate) {
+        this.birthDate = birthDate;
+    }
+
+    public Date getJoiningDate() {
+        return this.joiningDate;
+    }
+
+    public void setJoiningDate(Date joiningDate) {
+        this.joiningDate = joiningDate;
+    }
+
+    public String getBloodGroup() {
+        return this.bloodGroup;
+    }
+
+    public void setBloodGroup(String bloodGroup) {
+        this.bloodGroup = bloodGroup;
+    }
+
+    public String getMaritalStatus() {
+        return this.maritalStatus;
+    }
+
+    public void setMaritalStatus(String maritalStatus) {
+        this.maritalStatus = maritalStatus;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public String getDepartment() {
+        return this.department;
+    }
+
+    public void setDepartment(String department) {
+        this.department = department;
+    }
+
+    public String getExperience() {
+        return this.experience;
+    }
+
+    public void setExperience(String experience) {
+        this.experience = experience;
+    }
+
+    public String getDegree() {
+        return this.degree;
+    }
+
+    public void setDegree(String degree) {
+        this.degree = degree;
+    }
+
+    public String getCertificate() {
+        return this.certificate;
+    }
+
+    public void setCertificate(String certificate) {
+        this.certificate = certificate;
+    }
+
+    public String getSkill() {
+        return this.skill;
+    }
+
+    public void setSkill(String skill) {
+        this.skill = skill;
+    }
+
+    public String getArgentContect() {
+        return this.argentContect;
+    }
+
+    public void setArgentContect(String argentContect) {
+        this.argentContect = argentContect;
+    }
+
+    public String getSalary() {
+        return this.salary;
+    }
+
+    public void setSalary(String salary) {
+        this.salary = salary;
+    }
+
+    public String getProfilePath() {
+        return this.profilePath;
+    }
+
+    public void setProfilePath(String profilePath) {
+        this.profilePath = profilePath;
+    }
+
+    public String getResumePath() {
+        return this.resumePath;
+    }
+
+    public void setResumePath(String resumePath) {
+        this.resumePath = resumePath;
+    }
+
+    public Set<Role> getRoles() {
+        return this.roles;
+    }
+
+    public void setRoles(Set<Role> roles) {
+        this.roles = roles;
+    }
+
+    public String getInternshipStatus() {
+        return this.internshipStatus;
+    }
+
+    public void setInternshipStatus(String internshipStatus) {
+        this.internshipStatus = internshipStatus;
+    }
+
+    public Users getTeamLeader() {
+        return this.teamLeader;
+    }
+
+    public void setTeamLeader(Users teamLeader) {
+        this.teamLeader = teamLeader;
+    }
+
+    public boolean isAssignedOnProject() {
+        return this.isAssignedOnProject;
+    }
+
+    public void setAssignedOnProject(boolean assignedOnProject) {
+        this.isAssignedOnProject = assignedOnProject;
+    }
+
+    public void setUsername(String username) {
+        this.username = username;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
+    }
+
+    public List<Project> getLedProjects() {
+        return this.ledProjects;
+    }
+
+    public void setLedProjects(List<Project> ledProjects) {
+        this.ledProjects = ledProjects;
+    }
+
+    public List<Project> getTeamProjects() {
+        return this.teamProjects;
+    }
+
+    public void setTeamProjects(List<Project> teamProjects) {
+        this.teamProjects = teamProjects;
+    }
+
+    public String getPayrollStatus() {
+        return this.payrollStatus;
+    }
+
+    public void setPayrollStatus(String payrollStatus) {
+        this.payrollStatus = payrollStatus;
+    }
+
+    public void setTotallevaes(Integer totallevaes) {
+        this.totallevaes = totallevaes;
+    }
+
+    public void setTakenleaves(Integer takenleaves) {
+        this.takenleaves = takenleaves;
+    }
+
+    public void setBalanceleave(Integer balanceleave) {
+        this.balanceleave = balanceleave;
+    }
+
+    public Integer getTotallevaes() {
+        return this.totallevaes;
+    }
+
+    public Integer getTakenleaves() {
+        return this.takenleaves;
+    }
+
+    public Integer getBalanceleave() {
+        return this.balanceleave;
+    }
+
+    public List<Task> getAssignedTasks() {
+        return this.assignedTasks;
+    }
+
+    public void setAssignedTasks(List<Task> assignedTasks) {
+        this.assignedTasks = assignedTasks;
+    }
+
+    public Boolean getActive() {
+        return this.active;
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
+    }
+
+    public Users() {
+    }
+
+    public Users(String firstname, String lastname, String address, String mobile, String email, String gender, Integer age, LocalDate birthDate, Date joiningDate, String bloodGroup, String maritalStatus, String designation, String department, String experience, String degree, String certificate, String skill, String argentContect, String salary, String profilePath, String resumePath, Set<Role> roles, String internshipStatus, Users teamLeader, boolean isAssignedOnProject, String username, String password, List<Project> ledProjects, List<Project> teamProjects, String payrollStatus, Integer totallevaes, Integer takenleaves, Integer balanceleave, Boolean active, List<Task> assignedTasks) {
+        this.firstname = firstname;
+        this.lastname = lastname;
+        this.address = address;
+        this.mobile = mobile;
+        this.email = email;
+        this.gender = gender;
+        this.age = age;
+        this.birthDate = birthDate;
+        this.joiningDate = joiningDate;
+        this.bloodGroup = bloodGroup;
+        this.maritalStatus = maritalStatus;
+        this.designation = designation;
+        this.department = department;
+        this.experience = experience;
+        this.degree = degree;
+        this.certificate = certificate;
+        this.skill = skill;
+        this.argentContect = argentContect;
+        this.salary = salary;
+        this.profilePath = profilePath;
+        this.resumePath = resumePath;
+        this.roles = roles;
+        this.internshipStatus = internshipStatus;
+        this.teamLeader = teamLeader;
+        this.isAssignedOnProject = isAssignedOnProject;
+        this.username = username;
+        this.password = password;
+        this.ledProjects = ledProjects;
+        this.teamProjects = teamProjects;
+        this.payrollStatus = payrollStatus;
+        this.totallevaes = totallevaes;
+        this.takenleaves = takenleaves;
+        this.balanceleave = balanceleave;
+        this.active = active;
+        this.assignedTasks = assignedTasks;
+    }
+}
+
+// ===== com/sarg/CRM/Repository/RoleRepo.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Role;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface RoleRepo
+extends JpaRepository<Role, Long> {
+    public Optional<Role> findByName(String var1);
+}
+
+// ===== com/sarg/CRM/Repository/UserRepo.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.Users;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface UserRepo
+extends JpaRepository<Users, Long> {
+    public Optional<Users> findByUsername(String var1);
+
+    public boolean existsByEmail(String var1);
+
+    public boolean existsByUsername(String var1);
+
+    public Optional<Users> findById(Integer var1);
+
+    public List<Users> findByTeamLeaderId(Long var1);
+
+    public List<Users> findAllByIdIn(List<Long> var1);
+
+    @Query(value="SELECT DISTINCT u.id, CONCAT(u.firstname, ' ', u.lastname), u.designation, u.argentContect, r.name FROM Users u JOIN u.roles r WHERE LOWER(r.name) IN ('teamleader', 'team leader', 'team_leader') ORDER BY CONCAT(u.firstname, ' ', u.lastname)")
+    public List<Object[]> findAllTeamLeaders();
+
+    public List<Users> findAllByRoles_Name(String var1);
+
+    @Query(value="SELECT COUNT(u) FROM Users u")
+    public long countTotalEmployees();
+
+    @Query(value="SELECT COUNT(u) FROM Users u WHERE u.active = true")
+    public long countActiveEmployees();
+
+    @Query(value="SELECT COUNT(u) FROM Users u WHERE u.payrollStatus = 'Yes'")
+    public long countPayrollEmployees();
+
+    @Query(value="SELECT COUNT(u) FROM Users u WHERE u.internshipStatus = 'Training'")
+    public long countTrainingInterns();
+
+    @Query(value="SELECT COUNT(a) FROM Attendance a WHERE DATE(a.loginTime) = CURRENT_DATE AND a.status = 'Leave'")
+    public long countEmployeesOnLeaveToday();
+
+    @Query(value="SELECT u.gender, COUNT(u) FROM Users u GROUP BY u.gender")
+    public List<Object[]> countUsersByGender();
+
+    @Query(value="    SELECT u.id, u.firstname, u.lastname, u.designation,\n           CONCAT(tl.firstname, ' ', tl.lastname) AS teamLeaderName,\n           r.name, u.profilePath\n    FROM Users u\n    LEFT JOIN u.teamLeader tl\n    LEFT JOIN u.roles r\n")
+    public List<Object[]> findSelectedUserFields();
+
+    @Query(value="SELECT u.id, u.firstname, u.lastname, u.designation, r.name FROM users u JOIN users_roles ur ON u.id = ur.user_id JOIN role r ON ur.role_id = r.id WHERE u.team_leader_id = :teamLeaderId", nativeQuery=true)
+    public List<Object[]> findAssignedMembersByTeamLeaderId(@Param(value="teamLeaderId") Long var1);
+
+    @Query(value="SELECT t FROM Task t WHERE t.assignedTo.id IN :userIds AND t.dueDate BETWEEN :startDate AND :endDate")
+    public List<Task> findTasksByUserIdsAndDueDateBetween(@Param(value="userIds") List<Long> var1, @Param(value="startDate") LocalDate var2, @Param(value="endDate") LocalDate var3);
+
+    @Query(value="SELECT u.id FROM Users u WHERE u.teamLeader.id = :teamLeaderId")
+    public List<Long> findUserIdsByTeamLeaderId(@Param(value="teamLeaderId") Long var1);
+
+    public List<Users> findByTeamLeader(Users var1);
+
+    @Modifying
+    @Query(value="UPDATE Users u SET u.teamLeader = NULL WHERE u.teamLeader.id = :userId")
+    public void detachSubordinates(@Param(value="userId") Long var1);
+
+    @Query(value="SELECT u FROM Users u JOIN u.roles r WHERE r.name IN :roles")
+    public List<Users> findAllByRoleIn(@Param(value="roles") List<String> var1);
+
+    @Query(value="SELECT u FROM Users u WHERE u.active = true")
+    public List<Users> findAllActiveUsers();
+
+    @Query(value="SELECT u.id, u.firstname, u.lastname, u.designation, u.teamLeader, r.name, u.profilePath FROM Users u JOIN u.roles r WHERE u.active = true")
+    public List<Object[]> findSelectedUserFields1();
+}
+
+// ===== com/sarg/CRM/Repository/UserRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.User;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface UserRepository
+extends JpaRepository<User, Long> {
+    public User findByUsername(String var1);
+}
+
+// ===== com/sarg/CRM/Service/JWTService.java =====
+package com.sarg.CRM.Service;
+
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
+import java.security.Key;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import javax.crypto.SecretKey;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.stereotype.Service;
+
+@Service
+public class JWTService {
+    private final Map<String, String> activeTokens = new ConcurrentHashMap<String, String>();
+    private final SecretKey signingKey;
+
+    public JWTService(@Value(value="${jwt.secret}") String string) {
+        byte[] byArray;
+        if (string == null || string.isBlank()) {
+            throw new IllegalStateException("JWT_SECRET must be configured");
+        }
+        byte[] byArray2 = null;
+        try {
+            byArray = (byte[])Decoders.BASE64.decode((Object)string.trim());
+            if (byArray.length >= 32) {
+                byArray2 = byArray;
+            }
+        }
+        catch (RuntimeException runtimeException) {
+            // empty catch block
+        }
+        if (byArray2 == null) {
+            byArray = string.getBytes(StandardCharsets.UTF_8);
+            if (byArray.length < 32) {
+                throw new IllegalStateException("JWT_SECRET must be at least 32 bytes (or Base64 encoding of a 32-byte key)");
+            }
+            byArray2 = byArray;
+        }
+        this.signingKey = Keys.hmacShaKeyFor(byArray2);
+    }
+
+    public String generateToken(String string) {
+        HashMap hashMap = new HashMap();
+        String string2 = Jwts.builder().claims(hashMap).subject(string).issuedAt(new Date(System.currentTimeMillis())).expiration(new Date(System.currentTimeMillis() + 86400000L)).signWith((Key)this.signingKey).compact();
+        this.activeTokens.put(string, string2);
+        return string2;
+    }
+
+    public boolean isTokenValidForUser(String string, String string2) {
+        return string != null && string2 != null && string.equals(this.activeTokens.get(string2));
+    }
+
+    public void invalidateToken(String string) {
+        if (string != null) {
+            this.activeTokens.remove(string);
+        }
+    }
+
+    private SecretKey getKey() {
+        return this.signingKey;
+    }
+
+    public String extractUserName(String string) {
+        return this.extractClaim(string, Claims::getSubject);
+    }
+
+    private <T> T extractClaim(String string, Function<Claims, T> function) {
+        Claims claims = this.extractAllClaims(string);
+        return function.apply(claims);
+    }
+
+    private Claims extractAllClaims(String string) {
+        return (Claims)Jwts.parser().verifyWith(this.getKey()).build().parseSignedClaims((CharSequence)string).getPayload();
+    }
+
+    public boolean validateToken(String string, UserDetails userDetails) {
+        try {
+            String string2 = this.extractUserName(string);
+            return string2.equals(userDetails.getUsername()) && !this.isTokenExpired(string) && this.isTokenValidForUser(string, string2);
+        }
+        catch (RuntimeException runtimeException) {
+            return false;
+        }
+    }
+
+    private boolean isTokenExpired(String string) {
+        return this.extractExpiration(string).before(new Date());
+    }
+
+    private Date extractExpiration(String string) {
+        return this.extractClaim(string, Claims::getExpiration);
+    }
+
+    public String extractToken(HttpServletRequest httpServletRequest) {
+        String string = httpServletRequest.getHeader("Authorization");
+        if (string != null && string.startsWith("Bearer ")) {
+            return string.substring(7);
+        }
+        throw new RuntimeException("JWT Token is missing");
+    }
+
+    public String extractUsername(String string) {
+        return this.extractAllClaims(string).getSubject();
+    }
+}
+
+// ===== com/sarg/CRM/Service/LoginServices.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.Attendance;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.AttendanceRepository;
+import com.sarg.CRM.Repository.RoleRepo;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.JWTService;
+import jakarta.transaction.Transactional;
+import java.io.Serializable;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.temporal.Temporal;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+@Service
+@Transactional
+public class LoginServices {
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private AttendanceRepository attendanceRepository;
+    @Autowired
+    private RoleRepo roleRepo;
+    @Autowired
+    private JWTService jwtService;
+    @Autowired
+    AuthenticationManager authmanager;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+    private static final ZoneId IST_ZONE = ZoneId.of("Asia/Kolkata");
+
+    public Map<String, Object> createResponse(int n, String string, String string2, Object map) {
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        hashMap.put("statusCode", n);
+        hashMap.put("message", string);
+        hashMap.put("panel", string2);
+        hashMap.put("data", map != null ? map : Collections.emptyMap());
+        hashMap.put("timeStamp", LocalDateTime.now());
+        return hashMap;
+    }
+
+    private String getUserPanel(Collection<Role> collection) {
+        for (Role role : collection) {
+            String string;
+            switch (string = role.getName()) {
+                case "Admin": {
+                    return "Admin Panel";
+                }
+                case "HR": {
+                    return "HR Panel";
+                }
+                case "TeamLeader": {
+                    return "Team Leader Panel";
+                }
+                case "Employee": {
+                    return "Employee Panel";
+                }
+                case "ProjectManager": {
+                    return "Project Manager Panel";
+                }
+            }
+        }
+        return "User Panel";
+    }
+
+    private String calculateAttendanceStatus(LocalDateTime localDateTime, Users users) {
+        LocalTime localTime = localDateTime.toLocalTime();
+        if (localTime.isAfter(LocalTime.of(11, 30))) {
+            return "Half Day";
+        }
+        if (localTime.isAfter(LocalTime.of(9, 45))) {
+            long l = this.attendanceRepository.countByUserAndStatusAndMonth(users.getId(), "Late", localDateTime.getMonthValue(), localDateTime.getYear());
+            return l >= 2L ? "Half Day" : "Late";
+        }
+        return "ON-TIME";
+    }
+
+    private String calculateWorkHours(LocalDateTime localDateTime, LocalDateTime localDateTime2) {
+        if (localDateTime != null && localDateTime2 != null && localDateTime2.isAfter(localDateTime)) {
+            Duration duration = Duration.between(localDateTime, localDateTime2);
+            long l = duration.toHours();
+            long l2 = duration.toMinutes() % 60L;
+            return l + " hours " + l2 + " minutes";
+        }
+        return "0 hours 0 minutes";
+    }
+
+    public Map<String, List<String>> getAttendanceSummary(LocalDate localDate) {
+        LocalDateTime localDateTime = localDate.atStartOfDay();
+        LocalDateTime localDateTime2 = localDate.atTime(23, 59);
+        List<Attendance> list = this.attendanceRepository.findByLoginTimeBetweenAndStatus(localDateTime, localDateTime2, "ON-TIME");
+        List<Attendance> list2 = this.attendanceRepository.findByLoginTimeBetweenAndStatus(localDateTime, localDateTime2, "Late");
+        List<Attendance> list3 = this.attendanceRepository.findByLoginTimeBetweenAndStatus(localDateTime, localDateTime2, "Absent");
+        HashMap<String, List<String>> hashMap = new HashMap<String, List<String>>();
+        hashMap.put("On Time", list.stream().map(attendance -> attendance.getUser().getUsername()).collect(Collectors.toList()));
+        hashMap.put("Late", list2.stream().map(attendance -> attendance.getUser().getUsername()).collect(Collectors.toList()));
+        hashMap.put("Absent", list3.stream().map(attendance -> attendance.getUser().getUsername()).collect(Collectors.toList()));
+        return hashMap;
+    }
+
+    public Map<String, Object> login(Users users) {
+        try {
+            Serializable serializable;
+            Object object;
+            Object object2;
+            LocalDateTime localDateTime = LocalDateTime.now(IST_ZONE);
+            LocalDate localDate = localDateTime.toLocalDate();
+            Optional<Users> optional = this.userRepo.findByUsername(users.getUsername());
+            if (optional.isEmpty()) {
+                return this.createResponse(401, "Invalid username or password", "User Panel", null);
+            }
+            Users users2 = optional.get();
+            if (Boolean.FALSE.equals(users2.getActive())) {
+                return this.createResponse(403, "This account is inactive. Contact your administrator.", "User Panel", null);
+            }
+            if (!this.passwordEncoder.matches((CharSequence)users.getPassword(), users2.getPassword())) {
+                return this.createResponse(401, "Invalid credentials", "User Panel", null);
+            }
+            Optional<Attendance> optional2 = this.attendanceRepository.findTopByUserAndLogoutTimeIsNullOrderByLoginTimeDesc(users2);
+            if (optional2.isPresent()) {
+                object2 = optional2.get();
+                object = ((Attendance)object2).getLoginTime().toLocalDate();
+                if (!((LocalDate)object).equals(localDate)) {
+                    serializable = ((LocalDate)object).atTime(18, 40);
+                    long l = Duration.between(((Attendance)object2).getLoginTime(), (Temporal)((Object)serializable)).toMinutes();
+                    if (l < 0L) {
+                        l = 0L;
+                    }
+                    ((Attendance)object2).setLogoutTime((LocalDateTime)serializable);
+                    ((Attendance)object2).setWorkedMinutes((int)l);
+                    ((Attendance)object2).setWorkHours((double)Math.round((double)l / 60.0 * 100.0) / 100.0);
+                    ((Attendance)object2).setOvertime(0.0);
+                    ((Attendance)object2).setStatus("Present");
+                    this.attendanceRepository.save(object2);
+                    Attendance attendance = Attendance.builder().user(users2).date(localDate).loginTime(localDateTime).workedMinutes(0).overtime(0.0).status(this.calculateAttendanceStatus(localDateTime, users2)).build();
+                    this.attendanceRepository.save(attendance);
+                }
+            } else {
+                object2 = Attendance.builder().user(users2).date(localDate).loginTime(localDateTime).workedMinutes(0).overtime(0.0).status(this.calculateAttendanceStatus(localDateTime, users2)).build();
+                this.attendanceRepository.save(object2);
+            }
+            object2 = this.jwtService.generateToken(users2.getUsername());
+            object = users2.getRoles().stream().map(role -> {
+                HashMap<String, String> hashMap = new HashMap<String, String>();
+                hashMap.put("name", role.getName());
+                hashMap.put("description", role.getDescription());
+                return hashMap;
+            }).toList();
+            serializable = new HashMap();
+            serializable.put("token", object2);
+            serializable.put("username", users2.getUsername());
+            serializable.put("id", users2.getId());
+            serializable.put("role", object);
+            return this.createResponse(200, "Login successful", this.getUserPanel(users2.getRoles()), serializable);
+        }
+        catch (Exception exception) {
+            exception.printStackTrace();
+            return this.createResponse(500, "Server error during login: " + exception.getMessage(), "User Panel", null);
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> logout(Map<String, String> map) {
+        try {
+            String string = map.get("token");
+            String string2 = map.get("username");
+            if (string != null && string2 != null) {
+                String string3 = this.jwtService.extractUserName(string);
+                if (string3 != null && string3.equals(string2) && this.jwtService.isTokenValidForUser(string, string2)) {
+                    Users users = this.userRepo.findByUsername(string2).orElseThrow(() -> new RuntimeException("User not found"));
+                    Attendance attendance = this.attendanceRepository.findTopByUserAndLogoutTimeIsNullOrderByLoginTimeDesc(users).orElse(null);
+                    if (attendance == null) {
+                        return this.createResponse(409, "Already logged out or no active session found", "User Panel", null);
+                    }
+                    LocalDateTime localDateTime = LocalDateTime.now(IST_ZONE);
+                    long l = Duration.between(attendance.getLoginTime(), localDateTime).toMinutes();
+                    if (l < 0L) {
+                        l = 0L;
+                    }
+                    int n = (int)l;
+                    double d = (double)Math.round((double)n / 60.0 * 100.0) / 100.0;
+                    LocalTime localTime = LocalTime.of(18, 40);
+                    LocalTime localTime2 = localDateTime.toLocalTime();
+                    double d2 = localTime2.isAfter(localTime) ? (double)Duration.between(localTime, localTime2).toMinutes() / 60.0 : 0.0;
+                    attendance.setLogoutTime(localDateTime);
+                    attendance.setWorkedMinutes(n);
+                    attendance.setWorkHours(d);
+                    attendance.setOvertime((double)Math.round(d2 * 100.0) / 100.0);
+                    this.attendanceRepository.save(attendance);
+                    this.jwtService.invalidateToken(string2);
+                    Map<String, Double> map2 = Map.of("username", string2, "logoutTime", localDateTime.toString(), "workedMinutes", n, "workedTime", n / 60 + " hrs " + n % 60 + " min", "overtime", attendance.getOvertime());
+                    return this.createResponse(200, "Logout successful", this.getUserPanel(users.getRoles()), map2);
+                }
+                return this.createResponse(403, "Invalid token or username mismatch", "User Panel", null);
+            }
+            return this.createResponse(400, "Token and username are required", "User Panel", null);
+        }
+        catch (Exception exception) {
+            exception.printStackTrace();
+            return this.createResponse(500, "Server error during logout: " + exception.getMessage(), "User Panel", null);
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/MyUserDetailsService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.UserPrincipal;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.UserRepo;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+
+@Service
+public class MyUserDetailsService
+implements UserDetailsService {
+    @Autowired
+    private UserRepo userRepo;
+
+    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+        Optional<Users> user = this.userRepo.findByUsername(username);
+        if (user.isEmpty()) {
+            System.out.println("User Not Found");
+            throw new UsernameNotFoundException("User Not Found");
+        }
+        return new UserPrincipal(user);
+    }
+}
+
+// ===== com/sarg/CRM/Service/OtpInfo.java =====
+package com.sarg.CRM.Service;
+
+import java.time.LocalDateTime;
+
+public class OtpInfo {
+    private String otp;
+    private LocalDateTime generatedTime;
+    private LocalDateTime expiryTime;
+
+    public OtpInfo(String otp, LocalDateTime generatedTime, LocalDateTime expiryTime) {
+        this.otp = otp;
+        this.generatedTime = generatedTime;
+        this.expiryTime = expiryTime;
+    }
+
+    public String getOtp() {
+        return this.otp;
+    }
+
+    public LocalDateTime getExpiryTime() {
+        return this.expiryTime;
+    }
+}
+
+// ===== com/sarg/CRM/Service/RoleService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.RoleDto;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Repository.RoleRepo;
+import com.sarg.CRM.Repository.UserRepo;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class RoleService {
+    @Autowired
+    private RoleRepo roleRepo;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private MessageSource messageSource;
+
+    public Role saveRole(RoleDto roleDto) {
+        Role role = new Role();
+        role.setName(roleDto.getName());
+        role.setDescription(roleDto.getDescription());
+        return (Role)this.roleRepo.save(role);
+    }
+
+    public List<Role> getAllRoles() {
+        return this.roleRepo.findAll();
+    }
+
+    public Role getRoleById(Long id) {
+        Optional role = this.roleRepo.findById(id);
+        if (role.isPresent()) {
+            return (Role)role.get();
+        }
+        throw new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "Role not found with id");
+    }
+
+    public Role getRoleByName(String name) {
+        Optional<Role> role = this.roleRepo.findByName(name);
+        if (role.isPresent()) {
+            return role.orElse(null);
+        }
+        throw new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "Role not found with name " + name);
+    }
+
+    public Role updateRole(Long id, RoleDto roleDto) {
+        Optional existingRole = this.roleRepo.findById(id);
+        if (existingRole.isPresent()) {
+            Role role = (Role)existingRole.get();
+            role.setName(roleDto.getName());
+            role.setDescription(roleDto.getDescription());
+            return (Role)this.roleRepo.save(role);
+        }
+        throw new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "Role not found with id " + id);
+    }
+
+    public void deleteRole(Long id) {
+        Optional existingRole = this.roleRepo.findById(id);
+        if (!existingRole.isPresent()) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "Role not found with id " + id);
+        }
+        this.roleRepo.deleteById(id);
+        System.out.println("This Role will be Delete By Id:" + id);
+    }
+}
+
+// ===== com/sarg/CRM/Service/UserService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.User;
+import com.sarg.CRM.Repository.ChatMessageRepository;
+import com.sarg.CRM.Repository.UserRepository;
+import jakarta.transaction.Transactional;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileAttribute;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class UserService {
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private ChatMessageRepository chatMessageRepository;
+    private String UPLOAD_DIR = "uploads/profile_pictures/";
+
+    public User createUser(User user) {
+        return (User)this.userRepository.save(user);
+    }
+
+    public User getUser(Long id) {
+        return this.userRepository.findById(id).orElse(null);
+    }
+
+    public List<User> getAllUser() {
+        return this.userRepository.findAll();
+    }
+
+    public User updateUser(Long id, User updatedUser) {
+        User user = (User)this.userRepository.findById(id).orElseThrow(() -> new RuntimeException("User not found: " + id));
+        if (user != null) {
+            user.setUsername(updatedUser.getUsername());
+            user.setEmail(updatedUser.getEmail());
+            user.setPassword(updatedUser.getPassword());
+            return (User)this.userRepository.save(user);
+        }
+        return null;
+    }
+
+    @Transactional
+    public boolean deleteUser(Long id) {
+        Optional optionalUser = this.userRepository.findById(id);
+        if (optionalUser.isPresent()) {
+            User user = (User)optionalUser.get();
+            this.chatMessageRepository.deleteBySenderIdOrReceiverId(id, id);
+            user.getGroups().forEach(group -> group.getMembers().remove(user));
+            this.userRepository.delete(user);
+            return true;
+        }
+        return false;
+    }
+
+    public String saveProfilePicture(MultipartFile file, Long userId) throws IOException {
+        Path uploadPath = Paths.get(this.UPLOAD_DIR, new String[0]);
+        if (!Files.exists(uploadPath, new LinkOption[0])) {
+            Files.createDirectories(uploadPath, new FileAttribute[0]);
+        }
+        String fileName = "user_" + userId + "_" + file.getOriginalFilename();
+        Path filePath = uploadPath.resolve(fileName);
+        Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
+        return fileName;
+    }
+
+    public ResponseEntity<Object> getProfilePicture(String fileName) {
+        try {
+            Path filePath = Paths.get(this.UPLOAD_DIR + fileName, new String[0]);
+            byte[] imageBytes = Files.readAllBytes(filePath);
+            return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).body((Object)imageBytes);
+        }
+        catch (IOException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Image not found");
+        }
+    }
+
+    public byte[] getProfilePictureByUserId(Long userId, String profilePictureUrl) throws IOException {
+        if (profilePictureUrl == null) {
+            throw new IOException("Profile picture not found for user ID: " + userId);
+        }
+        Path filePath = Paths.get(this.UPLOAD_DIR + profilePictureUrl, new String[0]);
+        if (!Files.exists(filePath, new LinkOption[0])) {
+            throw new IOException("Profile picture file not found");
+        }
+        return Files.readAllBytes(filePath);
+    }
+
+    public String updateProfilePicture(Long userId, MultipartFile file, String oldFileName) throws IOException {
+        Path uploadPath = Paths.get(this.UPLOAD_DIR, new String[0]);
+        if (!Files.exists(uploadPath, new LinkOption[0])) {
+            Files.createDirectories(uploadPath, new FileAttribute[0]);
+        }
+        if (oldFileName != null) {
+            this.deleteProfilePicture(oldFileName);
+        }
+        String newFileName = "user_" + userId + "_" + System.currentTimeMillis() + "_" + file.getOriginalFilename();
+        Path filePath = uploadPath.resolve(newFileName);
+        Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
+        return newFileName;
+    }
+
+    public void deleteProfilePicture(String fileName) throws IOException {
+        if (fileName != null) {
+            Path filePath = Paths.get(this.UPLOAD_DIR + fileName, new String[0]);
+            Files.deleteIfExists(filePath);
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/UsersService.java =====
+package com.sarg.CRM.Service;
+
+import com.itextpdf.text.BaseColor;
+import com.itextpdf.text.Chunk;
+import com.itextpdf.text.Document;
+import com.itextpdf.text.Element;
+import com.itextpdf.text.Font;
+import com.itextpdf.text.FontFactory;
+import com.itextpdf.text.Image;
+import com.itextpdf.text.PageSize;
+import com.itextpdf.text.Paragraph;
+import com.itextpdf.text.Phrase;
+import com.itextpdf.text.pdf.PdfGState;
+import com.itextpdf.text.pdf.PdfPCell;
+import com.itextpdf.text.pdf.PdfPTable;
+import com.itextpdf.text.pdf.PdfWriter;
+import com.sarg.CRM.DTO.AttendanceDTO;
+import com.sarg.CRM.DTO.EmployeeLeaveInfoDTO;
+import com.sarg.CRM.DTO.GenderCountDTO;
+import com.sarg.CRM.DTO.GenderSummaryDTO;
+import com.sarg.CRM.DTO.MonthlyPerformanceDTO;
+import com.sarg.CRM.DTO.TaskDto;
+import com.sarg.CRM.DTO.UserDto;
+import com.sarg.CRM.DTO.UserFullProfileDTO;
+import com.sarg.CRM.DTO.UserSummaryDto;
+import com.sarg.CRM.Entity.Attendance;
+import com.sarg.CRM.Entity.EmployeeDetails;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.UserPrincipal;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.AttendanceRepository;
+import com.sarg.CRM.Repository.CustomerRepo;
+import com.sarg.CRM.Repository.DailyReportRepository;
+import com.sarg.CRM.Repository.EmployeeDetailsRepository;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.NotificationRepository;
+import com.sarg.CRM.Repository.RoleRepo;
+import com.sarg.CRM.Repository.SalaryRepository;
+import com.sarg.CRM.Repository.TaskRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.JWTService;
+import com.sarg.CRM.Utility.UploadPaths;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.transaction.Transactional;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileAttribute;
+import java.sql.Date;
+import java.text.SimpleDateFormat;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.Month;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationContext;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class UsersService {
+    @Autowired
+    private UserRepo repo;
+    @Autowired
+    private EmployeeDetailsRepository detailsRepo;
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+    @Autowired
+    private AttendanceRepository attendanceRepository;
+    @Autowired
+    private NotificationRepository notificationRepository;
+    @Autowired
+    private AttendanceRepository attendanceRepo;
+    @Autowired
+    private TaskRepository taskRepo;
+    @Autowired
+    private SalaryRepository salaryRepo;
+    @Autowired
+    private RoleRepo roleRepo;
+    @Autowired
+    private JWTService jwtService;
+    @Autowired
+    AuthenticationManager authmanager;
+    @Autowired
+    private PasswordEncoder encoders;
+    @Autowired
+    private DailyReportRepository dailyReportRepository;
+    @Autowired
+    private CustomerRepo customerRepo;
+    private BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(14);
+    @Value(value="${app.profile-dir:D:/CRM/SargCRM/Backend/Profile/}")
+    private String PROFILE_DIR;
+    @Value(value="${app.resume-dir:D:/CRM/SargCRM/Backend/Resume/}")
+    private String RESUME_DIR;
+    @Autowired
+    private ApplicationContext applicationContext;
+    private String UPLOAD_DIR = "uploads/profile_pictures/";
+
+    public String saveFileWithSanitization(MultipartFile multipartFile, String string, String string2) throws io.jsonwebtoken.io.IOException {
+        String string3;
+        File file = new File(string);
+        if (!file.exists()) {
+            file.mkdirs();
+        }
+        if ((string3 = multipartFile.getOriginalFilename()) != null && !string3.isBlank()) {
+            String string4 = String.valueOf(UUID.randomUUID()) + "_" + string3.replaceAll("[^a-zA-Z0-9.\\-_]", "_");
+            Path path = Paths.get(string, string4);
+            try {
+                Files.copy(multipartFile.getInputStream(), path, StandardCopyOption.REPLACE_EXISTING);
+            }
+            catch (IOException iOException) {
+                throw new RuntimeException(iOException);
+            }
+            return string2 + string4;
+        }
+        throw new IllegalArgumentException("Invalid file name");
+    }
+
+    private String getUserPanel(Collection<Role> collection) {
+        for (Role role : collection) {
+            String string = role.getName();
+            if ("Admin".equals(string)) {
+                return "Admin Panel";
+            }
+            if ("HR".equals(string)) {
+                return "HR Panel";
+            }
+            if ("TeamLeader".equals(string)) {
+                return "Team Leader Panel";
+            }
+            if (!"Employee".equals(string)) continue;
+            return "Employee Panel";
+        }
+        return "User Panel";
+    }
+
+    public Users register(Users users) {
+        users.setPassword(this.encoder.encode((CharSequence)users.getPassword()));
+        return (Users)this.repo.save(users);
+    }
+
+    public Map<String, Object> createResponse(int n, String string, String string2, Object map) {
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        hashMap.put("statusCode", n);
+        hashMap.put("message", string);
+        hashMap.put("panel", string2);
+        hashMap.put("data", map != null ? map : Collections.emptyMap());
+        hashMap.put("timeStamp", LocalDateTime.now());
+        return hashMap;
+    }
+
+    public Map<String, Object> checkDuplicateUser(String string, String string2) {
+        boolean bl = this.repo.existsByEmail(string);
+        boolean bl2 = this.repo.existsByUsername(string2);
+        if (bl) {
+            return this.createResponse(400, "Email already exists!", "User Panel", null);
+        }
+        return bl2 ? this.createResponse(400, "Username already exists!", "User Panel", null) : this.createResponse(200, "No duplicates found", "User Panel", null);
+    }
+
+    public Map<String, Object> registerUser(UserDto userDto) {
+        if (userDto.getRoleId() == null) {
+            return this.createResponse(400, "Please select a Role", "User Panel", null);
+        }
+        if (userDto.getPassword() != null && !userDto.getPassword().isBlank()) {
+            Object object;
+            Object object2;
+            Object object3;
+            Object object4;
+            Map<String, Object> map = this.checkDuplicateUser(userDto.getEmail(), userDto.getUsername());
+            if ((Integer)map.get("statusCode") != 200) {
+                return map;
+            }
+            Users users = new Users();
+            users.setFirstname(userDto.getFirstname());
+            users.setLastname(userDto.getLastname());
+            users.setAddress(userDto.getAddress());
+            users.setMobile(userDto.getMobile());
+            users.setEmail(userDto.getEmail());
+            users.setGender(userDto.getGender());
+            users.setAge(userDto.getAge());
+            users.setBirthDate(userDto.getBirthDate() != null ? userDto.getBirthDate().toLocalDate() : null);
+            users.setJoiningDate(userDto.getJoiningDate());
+            users.setBloodGroup(userDto.getBloodGroup());
+            users.setMaritalStatus(userDto.getMaritalStatus());
+            users.setDesignation(userDto.getDesignation());
+            users.setExperience(userDto.getExperience());
+            users.setDegree(userDto.getDegree());
+            users.setCertificate(userDto.getCertificate());
+            users.setSkill(userDto.getSkill());
+            users.setArgentContect(userDto.getArgentContect());
+            users.setSalary(userDto.getSalary());
+            users.setUsername(userDto.getUsername());
+            users.setPassword(this.encoders.encode((CharSequence)userDto.getPassword()));
+            users.setInternshipStatus(userDto.getInternshipStatus());
+            users.setPayrollStatus(userDto.getPayrollStatus());
+            Optional optional = this.roleRepo.findById(userDto.getRoleId());
+            if (optional.isEmpty()) {
+                return this.createResponse(400, "Invalid Role ID!", "User Panel", null);
+            }
+            Role role = (Role)optional.get();
+            users.getRoles().add(role);
+            if ("Employee".equalsIgnoreCase(role.getName())) {
+                if (userDto.getTeamLeaderId() == null) {
+                    return this.createResponse(400, "Please select a Team Leader. If the list is empty, first add a user with the TeamLeader role.", "User Panel", null);
+                }
+                object4 = (Users)this.repo.findById(userDto.getTeamLeaderId()).orElseThrow(() -> new RuntimeException("Team Leader not found with ID: " + userDto.getTeamLeaderId()));
+                users.setTeamLeader((Users)object4);
+            }
+            try {
+                object4 = "uploads/Profile/";
+                object3 = "uploads/resumes/";
+                new File((String)object4).mkdirs();
+                new File((String)object3).mkdirs();
+                if (userDto.getProfile() != null && !userDto.getProfile().isEmpty()) {
+                    object2 = String.valueOf(UUID.randomUUID()) + "_" + UploadPaths.safeName(userDto.getProfile().getOriginalFilename());
+                    object = Paths.get((String)object4, new String[]{object2});
+                    Files.write((Path)object, userDto.getProfile().getBytes(), new OpenOption[0]);
+                    users.setProfilePath("Profile/" + (String)object2);
+                }
+                if (userDto.getResume() != null && !userDto.getResume().isEmpty()) {
+                    object2 = String.valueOf(UUID.randomUUID()) + "_" + UploadPaths.safeName(userDto.getResume().getOriginalFilename());
+                    object = Paths.get((String)object3, new String[]{object2});
+                    Files.write((Path)object, userDto.getResume().getBytes(), new OpenOption[0]);
+                    users.setResumePath("resumes/" + (String)object2);
+                }
+            }
+            catch (Exception exception) {
+                return this.createResponse(500, "File save failed: " + exception.getMessage(), "User Panel", null);
+            }
+            object4 = (Users)this.repo.save(users);
+            object3 = ((Users)object4).getFirstname() + " " + ((Users)object4).getLastname();
+            object2 = ((Users)object4).getDesignation();
+            object = (String)object3 + " (" + (String)object2 + ") added successfully";
+            LinkedHashMap<String, Object> linkedHashMap = new LinkedHashMap<String, Object>();
+            linkedHashMap.put("timeStamp", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+            linkedHashMap.put("statusCode", 201);
+            linkedHashMap.put("message", object);
+            linkedHashMap.put("panel", "User Panel");
+            return linkedHashMap;
+        }
+        return this.createResponse(400, "Password is required", "User Panel", null);
+    }
+
+    public Map<String, Object> verify(Users users) {
+        try {
+            Optional<Users> optional = this.repo.findByUsername(users.getUsername());
+            if (optional.isEmpty()) {
+                return this.createResponse(401, "Invalid credentials", "User Panel", null);
+            }
+            Users users2 = optional.get();
+            if (!this.encoders.matches((CharSequence)users.getPassword(), users2.getPassword())) {
+                return this.createResponse(401, "Invalid credentials", "User Panel", null);
+            }
+            Authentication authentication = this.authmanager.authenticate((Authentication)new UsernamePasswordAuthenticationToken((Object)users2.getUsername(), (Object)users.getPassword()));
+            if (authentication.isAuthenticated()) {
+                String string = this.jwtService.generateToken(users2.getUsername());
+                String string2 = this.getUserPanel(users2.getRoles());
+                return this.createResponse(200, "Login successful", string2, Map.of("token", string, "role", users2.getRoles()));
+            }
+            return this.createResponse(401, "Invalid credentials", "User Panel", null);
+        }
+        catch (Exception exception) {
+            return this.createResponse(401, "Invalid credentials", "User Panel", null);
+        }
+    }
+
+    public Map<String, Object> findUserListSummary(HttpServletRequest httpServletRequest) {
+        List<Object[]> list = this.repo.findSelectedUserFields();
+        String string = httpServletRequest.getScheme() + "://" + httpServletRequest.getServerName() + ":" + httpServletRequest.getServerPort() + "/Sarg/api/user/profile/";
+        ArrayList<Map<String, Object>> arrayList = new ArrayList<Map<String, Object>>();
+        for (Object[] objectArray : list) {
+            HashMap<String, Object> hashMap = new HashMap<String, Object>();
+            hashMap.put("id", objectArray[0]);
+            hashMap.put("firstname", objectArray[1]);
+            hashMap.put("lastname", objectArray[2]);
+            hashMap.put("designation", objectArray[3]);
+            hashMap.put("teamLeader", objectArray[4]);
+            hashMap.put("role", objectArray[5]);
+            String string2 = (String)objectArray[6];
+            if (string2 != null && !string2.isEmpty()) {
+                String string3 = !string2.contains("/") && !string2.contains("\\") ? string2 : Paths.get(string2, new String[0]).getFileName().toString();
+                hashMap.put("profilePic", string + string3);
+            } else {
+                hashMap.put("profilePic", null);
+            }
+            arrayList.add(hashMap);
+        }
+        return this.createResponse(200, "User list summary fetched", "User Management", arrayList);
+    }
+
+    private Map<String, Object> createResponse(int n, String string, String string2, List<Map<String, Object>> list) {
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        hashMap.put("timeStamp", LocalDateTime.now().toString().replace("T", " "));
+        hashMap.put("statusCode", n);
+        hashMap.put("message", string);
+        hashMap.put("panel", string2);
+        hashMap.put("data", list);
+        return hashMap;
+    }
+
+    public Map<String, Object> getEmployeeDashboardStats() {
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        LocalDate localDate = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        long l = this.repo.countActiveEmployees();
+        long l2 = this.attendanceRepository.countTodayActiveLoggedInUsers(localDate);
+        long l3 = this.attendanceRepository.countTodayActiveLoggedOutUsers(localDate);
+        long l4 = this.leaveRequestRepository.countApprovedUsersOnDateWithoutAttendance(localDate);
+        boolean bl = localDate.getDayOfWeek() == DayOfWeek.SUNDAY || localDate.getDayOfWeek() == DayOfWeek.SATURDAY && Math.floorMod(ChronoUnit.WEEKS.between(LocalDate.of(2027, 1, 2), localDate), 2) == 0;
+        long l5 = bl ? 0L : Math.max(0L, l - l2 - l3 - l4);
+        hashMap.put("totalEmployees", l);
+        hashMap.put("activeEmployees", l);
+        hashMap.put("payrollEmployees", this.repo.countPayrollEmployees());
+        hashMap.put("trainingInterns", this.repo.countTrainingInterns());
+        hashMap.put("loginsToday", l2);
+        hashMap.put("logoutsToday", l3);
+        hashMap.put("approvedLeavesToday", l4);
+        hashMap.put("employeesOnLeaveToday", l4);
+        hashMap.put("absentToday", l5);
+        return hashMap;
+    }
+
+    public Users getUserById(Long l) {
+        return this.repo.findById(Math.toIntExact(l)).orElse(null);
+    }
+
+    public UserSummaryDto getUserProfileById(Long l) {
+        Users users = this.repo.findById(l).orElse(null);
+        if (users == null) {
+            return null;
+        }
+        UserSummaryDto userSummaryDto = new UserSummaryDto();
+        userSummaryDto.setUserId(users.getId());
+        userSummaryDto.setFirstname(users.getFirstname());
+        userSummaryDto.setLastname(users.getLastname());
+        userSummaryDto.setAddress(users.getAddress());
+        userSummaryDto.setMobile(users.getMobile());
+        userSummaryDto.setEmail(users.getEmail());
+        userSummaryDto.setGender(users.getGender());
+        userSummaryDto.setRoleId(users.getRoles().stream().findFirst().map(Role::getId).orElse(null));
+        userSummaryDto.setAge(users.getAge());
+        userSummaryDto.setBirthDate(users.getBirthDate() != null ? Date.valueOf(users.getBirthDate()) : null);
+        userSummaryDto.setJoiningDate(users.getJoiningDate() != null ? new Date(users.getJoiningDate().getTime()) : null);
+        userSummaryDto.setSalary(users.getSalary());
+        userSummaryDto.setTeamLeaderId(users.getTeamLeader() != null ? users.getTeamLeader().getId() : null);
+        userSummaryDto.setTeamLeaderName(users.getTeamLeader() != null ? users.getTeamLeader().getFirstname() : null);
+        userSummaryDto.setProfilePath(users.getProfilePath());
+        userSummaryDto.setResumePath(users.getResumePath());
+        userSummaryDto.setInternshipStatus(users.getInternshipStatus());
+        userSummaryDto.setPayrollStatus(users.getPayrollStatus());
+        userSummaryDto.setBloodGroup(users.getBloodGroup());
+        userSummaryDto.setMaritalStatus(users.getMaritalStatus());
+        userSummaryDto.setDesignation(users.getDesignation());
+        userSummaryDto.setExperience(users.getExperience());
+        userSummaryDto.setDegree(users.getDegree());
+        userSummaryDto.setCertificate(users.getCertificate());
+        userSummaryDto.setSkill(users.getSkill());
+        userSummaryDto.setArgentContect(users.getArgentContect());
+        return userSummaryDto;
+    }
+
+    public Map<String, Object> getTeamMembers(Authentication authentication) {
+        try {
+            if (authentication != null && authentication.getPrincipal() != null) {
+                UserPrincipal userPrincipal = (UserPrincipal)authentication.getPrincipal();
+                Long l = userPrincipal.getId();
+                boolean bl = userPrincipal.getAuthorities().stream().anyMatch(grantedAuthority -> "TeamLeader".equalsIgnoreCase(grantedAuthority.getAuthority()));
+                if (!bl) {
+                    throw new ResponseStatusException((HttpStatusCode)HttpStatus.FORBIDDEN, "Access denied: Only Team Leaders can view their team members");
+                }
+                List<Users> list = this.repo.findByTeamLeaderId(l);
+                if (list.isEmpty()) {
+                    return this.createResponse(200, "No team members found for this team leader", "Team Leader Panel", null);
+                }
+                List<Map<String, Object>> list2 = list.stream().map(users -> {
+                    HashMap<String, Object> hashMap = new HashMap<String, Object>();
+                    hashMap.put("id", users.getId());
+                    hashMap.put("firstName", users.getFirstname());
+                    hashMap.put("email", users.getEmail());
+                    hashMap.put("role", "Employee");
+                    return hashMap;
+                }).collect(Collectors.toList());
+                return this.createResponse(200, "Team members retrieved successfully!", "Team Leader Panel", list2);
+            }
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.UNAUTHORIZED, "User is not authenticated");
+        }
+        catch (Exception exception) {
+            exception.printStackTrace();
+            return this.createResponse(500, "Error fetching team members: " + exception.getMessage(), "Team Leader Panel", null);
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> deleteUser(Long l) {
+        Optional optional = this.repo.findById(l);
+        if (optional.isEmpty()) {
+            return this.createResponse(404, "User not found!", "User Panel", null);
+        }
+        Users users = (Users)optional.get();
+        if (Boolean.FALSE.equals(users.getActive())) {
+            return this.createResponse(400, "User already deactivated!", "User Panel", null);
+        }
+        users.setActive(false);
+        this.repo.save(users);
+        return this.createResponse(200, "User deactivated successfully!", "User Panel", null);
+    }
+
+    public List<Users> getAllUser() {
+        return this.repo.findAll();
+    }
+
+    public Map<String, Object> updateUser(Long l, UserDto userDto) {
+        Object object;
+        Object object2;
+        Object object3;
+        Users users = (Users)this.repo.findById(l).orElseThrow(() -> new RuntimeException("User not found with ID: " + l));
+        if (userDto.getRoleId() == null) {
+            return this.createResponse(400, "Please select a Role", "User Panel", null);
+        }
+        users.setFirstname(userDto.getFirstname());
+        users.setLastname(userDto.getLastname());
+        users.setAddress(userDto.getAddress());
+        users.setMobile(userDto.getMobile());
+        users.setEmail(userDto.getEmail());
+        users.setGender(userDto.getGender());
+        users.setAge(userDto.getAge());
+        if (userDto.getBirthDate() != null) {
+            users.setBirthDate(userDto.getBirthDate().toLocalDate());
+        }
+        if (userDto.getJoiningDate() != null) {
+            users.setJoiningDate(userDto.getJoiningDate());
+        }
+        users.setBloodGroup(userDto.getBloodGroup());
+        users.setMaritalStatus(userDto.getMaritalStatus());
+        users.setDesignation(userDto.getDesignation());
+        users.setExperience(userDto.getExperience());
+        users.setDegree(userDto.getDegree());
+        users.setCertificate(userDto.getCertificate());
+        users.setSkill(userDto.getSkill());
+        users.setArgentContect(userDto.getArgentContect());
+        users.setSalary(userDto.getSalary());
+        users.setUsername(userDto.getUsername());
+        if (userDto.getPassword() != null && !userDto.getPassword().isEmpty()) {
+            users.setPassword(this.encoders.encode((CharSequence)userDto.getPassword()));
+        }
+        users.setInternshipStatus(userDto.getInternshipStatus());
+        users.setPayrollStatus(userDto.getPayrollStatus());
+        Optional optional = this.roleRepo.findById(userDto.getRoleId());
+        if (optional.isEmpty()) {
+            return this.createResponse(400, "Invalid Role ID!", "User Panel", null);
+        }
+        Role role = (Role)optional.get();
+        users.getRoles().clear();
+        users.getRoles().add(role);
+        if ("Employee".equalsIgnoreCase(role.getName())) {
+            if (userDto.getTeamLeaderId() == null) {
+                return this.createResponse(400, "Please select a Team Leader. If the list is empty, first add a user with the TeamLeader role.", "User Panel", null);
+            }
+            object3 = (Users)this.repo.findById(userDto.getTeamLeaderId()).orElseThrow(() -> new RuntimeException("Team Leader not found with ID: " + userDto.getTeamLeaderId()));
+            users.setTeamLeader((Users)object3);
+        } else {
+            users.setTeamLeader(null);
+        }
+        object3 = "uploads/Profile/";
+        String string = "uploads/resumes/";
+        new File((String)object3).mkdirs();
+        new File(string).mkdirs();
+        try {
+            if (userDto.getProfile() != null && !userDto.getProfile().isEmpty()) {
+                object2 = String.valueOf(UUID.randomUUID()) + "_" + UploadPaths.safeName(userDto.getProfile().getOriginalFilename());
+                object = Paths.get((String)object3, new String[]{object2});
+                Files.write((Path)object, userDto.getProfile().getBytes(), new OpenOption[0]);
+                users.setProfilePath("Profile/" + (String)object2);
+            }
+            if (userDto.getResume() != null && !userDto.getResume().isEmpty()) {
+                object2 = String.valueOf(UUID.randomUUID()) + "_" + UploadPaths.safeName(userDto.getResume().getOriginalFilename());
+                object = Paths.get(string, new String[]{object2});
+                Files.write((Path)object, userDto.getResume().getBytes(), new OpenOption[0]);
+                users.setResumePath("resumes/" + (String)object2);
+            }
+        }
+        catch (Exception exception) {
+            return this.createResponse(500, "File save failed: " + exception.getMessage(), "User Panel", null);
+        }
+        object2 = (Users)this.repo.save(users);
+        object = new LinkedHashMap<String, String>();
+        object.put("timeStamp", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        object.put("statusCode", 200);
+        object.put("message", ((Users)object2).getFirstname() + " " + ((Users)object2).getLastname() + " updated successfully");
+        object.put("panel", "User Panel");
+        object.put("profilePath", ((Users)object2).getProfilePath());
+        object.put("resumePath", ((Users)object2).getResumePath());
+        return object;
+    }
+
+    public String saveProfilePicture(MultipartFile multipartFile, Long l) throws IOException {
+        Path path = Paths.get(this.UPLOAD_DIR, new String[0]);
+        if (!Files.exists(path, new LinkOption[0])) {
+            Files.createDirectories(path, new FileAttribute[0]);
+        }
+        String string = "user_" + l + "_" + multipartFile.getOriginalFilename();
+        Path path2 = path.resolve(string);
+        Files.copy(multipartFile.getInputStream(), path2, StandardCopyOption.REPLACE_EXISTING);
+        return string;
+    }
+
+    public ResponseEntity<Object> getProfilePicture(String string) {
+        try {
+            Path path = Paths.get(this.UPLOAD_DIR + string, new String[0]);
+            byte[] byArray = Files.readAllBytes(path);
+            return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).body((Object)byArray);
+        }
+        catch (IOException iOException) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Image not found");
+        }
+    }
+
+    public byte[] getProfilePictureByUserId(Long l, String string) throws IOException {
+        if (string == null) {
+            throw new IOException("Profile picture not found for user ID: " + l);
+        }
+        Path path = Paths.get(this.UPLOAD_DIR + string, new String[0]);
+        if (!Files.exists(path, new LinkOption[0])) {
+            throw new IOException("Profile picture file not found");
+        }
+        return Files.readAllBytes(path);
+    }
+
+    public String updateProfilePicture(Long l, MultipartFile multipartFile, String string) throws IOException {
+        Path path = Paths.get(this.UPLOAD_DIR, new String[0]);
+        if (!Files.exists(path, new LinkOption[0])) {
+            Files.createDirectories(path, new FileAttribute[0]);
+        }
+        if (string != null) {
+            this.deleteProfilePicture(string);
+        }
+        String string2 = "user_" + l + "_" + System.currentTimeMillis() + "_" + multipartFile.getOriginalFilename();
+        Path path2 = path.resolve(string2);
+        Files.copy(multipartFile.getInputStream(), path2, StandardCopyOption.REPLACE_EXISTING);
+        return string2;
+    }
+
+    public void deleteProfilePicture(String string) throws IOException {
+        if (string != null) {
+            Path path = Paths.get(this.UPLOAD_DIR + string, new String[0]);
+            Files.deleteIfExists(path);
+        }
+    }
+
+    public List<Object[]> getAllTeamLeaders() {
+        return this.repo.findAllTeamLeaders();
+    }
+
+    public UserFullProfileDTO getFullProfile(Long l) {
+        Object object;
+        Users users = (Users)this.repo.findById(l).orElseThrow(() -> new RuntimeException("User not found"));
+        UserFullProfileDTO userFullProfileDTO = new UserFullProfileDTO();
+        userFullProfileDTO.setId(users.getId());
+        userFullProfileDTO.setFullName(users.getFirstname() + " " + users.getLastname());
+        userFullProfileDTO.setDesignation(users.getDesignation());
+        userFullProfileDTO.setBirthDate(users.getBirthDate());
+        userFullProfileDTO.setMobile(users.getMobile());
+        userFullProfileDTO.setJoiningDate(users.getJoiningDate());
+        userFullProfileDTO.setBloodGroup(users.getBloodGroup());
+        userFullProfileDTO.setExperience(users.getExperience());
+        if (users.getProfilePath() != null) {
+            userFullProfileDTO.setProfileImageBase64(Base64.getEncoder().encodeToString(users.getProfilePath().getBytes()));
+        } else {
+            userFullProfileDTO.setProfileImageBase64(null);
+        }
+        List<Attendance> list = this.attendanceRepo.findByUserId(l);
+        List<AttendanceDTO> list2 = list.stream().map(attendance -> {
+            AttendanceDTO attendanceDTO = new AttendanceDTO();
+            attendanceDTO.setDate(attendance.getLoginTime().toLocalDate());
+            attendanceDTO.setStatus(attendance.getStatus());
+            return attendanceDTO;
+        }).collect(Collectors.toList());
+        userFullProfileDTO.setAttendance(list2);
+        List<Task> list3 = this.taskRepo.findByAssignedToId(l);
+        List<TaskDto> list4 = list3.stream().map(task -> {
+            TaskDto taskDto = new TaskDto();
+            taskDto.setId(task.getId());
+            taskDto.setTitle(task.getTitle());
+            taskDto.setStatus(task.getStatus());
+            taskDto.setProjectId(task.getProjectId().getId());
+            return taskDto;
+        }).collect(Collectors.toList());
+        userFullProfileDTO.setTasks(list4);
+        ArrayList<MonthlyPerformanceDTO> arrayList = new ArrayList<MonthlyPerformanceDTO>();
+        int n = 1;
+        while (n <= 12) {
+            object = new MonthlyPerformanceDTO();
+            ((MonthlyPerformanceDTO)object).setMonth(Month.of(n).name());
+            int n2 = n++;
+            List list5 = list3.stream().filter(task -> task.getAssignedDate().getMonthValue() == n2).collect(Collectors.toList());
+            int n3 = list5.size();
+            int n4 = (int)list5.stream().filter(task -> "COMPLETED".equals(task.getStatus())).count();
+            int n5 = n3 - n4;
+            ((MonthlyPerformanceDTO)object).setHigh(n4);
+            ((MonthlyPerformanceDTO)object).setAverage((n4 + n5) / 2);
+            ((MonthlyPerformanceDTO)object).setLow(n5);
+            arrayList.add((MonthlyPerformanceDTO)object);
+        }
+        userFullProfileDTO.setPerformance(arrayList);
+        Map map = list.stream().filter(attendance -> "P".equalsIgnoreCase(attendance.getStatus())).collect(Collectors.groupingBy(attendance -> attendance.getLoginTime().getMonth().name(), LinkedHashMap::new, Collectors.counting()));
+        object = new LinkedHashMap();
+        for (Month month : Month.values()) {
+            object.put(month.name(), map.getOrDefault(month.name(), 0L).intValue());
+        }
+        userFullProfileDTO.setMonthlySalaryStatus((Map<String, Integer>)object);
+        return userFullProfileDTO;
+    }
+
+    public List<MonthlyPerformanceDTO> getPerformanceByUserId(Long l) {
+        List<Task> list = this.taskRepo.findByAssignedToId(l);
+        ArrayList<MonthlyPerformanceDTO> arrayList = new ArrayList<MonthlyPerformanceDTO>();
+        int n = 1;
+        while (n <= 12) {
+            MonthlyPerformanceDTO monthlyPerformanceDTO = new MonthlyPerformanceDTO();
+            monthlyPerformanceDTO.setMonth(Month.of(n).name());
+            int n2 = n++;
+            List list2 = list.stream().filter(task -> task.getAssignedDate().getMonthValue() == n2).collect(Collectors.toList());
+            int n3 = list2.size();
+            int n4 = (int)list2.stream().filter(task -> "COMPLETED".equals(task.getStatus())).count();
+            int n5 = n3 - n4;
+            monthlyPerformanceDTO.setHigh(n4);
+            monthlyPerformanceDTO.setAverage((n4 + n5) / 2);
+            monthlyPerformanceDTO.setLow(n5);
+            arrayList.add(monthlyPerformanceDTO);
+        }
+        return arrayList;
+    }
+
+    public GenderSummaryDTO getGenderSummary() {
+        List<Object[]> list = this.repo.countUsersByGender();
+        ArrayList<GenderCountDTO> arrayList = new ArrayList<GenderCountDTO>();
+        long l = 0L;
+        for (Object[] objectArray : list) {
+            String string = (String)objectArray[0];
+            Long l2 = (Long)objectArray[1];
+            arrayList.add(new GenderCountDTO(string, l2));
+            l += l2.longValue();
+        }
+        return new GenderSummaryDTO(l, arrayList);
+    }
+
+    public List<Users> getAllActiveEmployees() {
+        return null;
+    }
+
+    public List<Map<String, Object>> getAssignedTeamMembersByTeamLeaderId(Long l) {
+        Users users = (Users)this.repo.findById(l).orElseThrow(() -> new RuntimeException("Team leader not found"));
+        List<Object[]> list = this.repo.findAssignedMembersByTeamLeaderId(l);
+        ArrayList<Map<String, Object>> arrayList = new ArrayList<Map<String, Object>>();
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        hashMap.put("id", users.getId());
+        hashMap.put("firstname", users.getFirstname());
+        hashMap.put("lastname", users.getLastname());
+        hashMap.put("designation", users.getDesignation());
+        hashMap.put("role", "Team Leader");
+        arrayList.add(hashMap);
+        for (Object[] objectArray : list) {
+            HashMap<String, Object> hashMap2 = new HashMap<String, Object>();
+            hashMap2.put("id", objectArray[0]);
+            hashMap2.put("firstname", objectArray[1]);
+            hashMap2.put("lastname", objectArray[2]);
+            hashMap2.put("designation", objectArray[3]);
+            hashMap2.put("role", objectArray[4]);
+            arrayList.add(hashMap2);
+        }
+        return arrayList;
+    }
+
+    public void saveDetailsAndGeneratePdf(Long l, EmployeeLeaveInfoDTO employeeLeaveInfoDTO, HttpServletResponse httpServletResponse) {
+        Users users = (Users)this.repo.findById(l).orElseThrow(() -> new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "User not found with ID: " + l));
+        if (employeeLeaveInfoDTO == null) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.BAD_REQUEST, "HR details missing in request body");
+        }
+        EmployeeDetails employeeDetails = this.detailsRepo.findByUserId(l).orElse(new EmployeeDetails());
+        employeeDetails.setUser(users);
+        employeeDetails.setEmploymentCategory(employeeLeaveInfoDTO.getEmploymentCategory());
+        employeeDetails.setWorkLocation(employeeLeaveInfoDTO.getWorkLocation());
+        employeeDetails.setSupervisorName(employeeLeaveInfoDTO.getSupervisorName());
+        employeeDetails.setReasonOfLeaving(employeeLeaveInfoDTO.getReasonOfLeaving());
+        employeeDetails.setEligibleForRehire(employeeLeaveInfoDTO.getEligibleForRehire());
+        this.detailsRepo.save(employeeDetails);
+        this.generatePdf(users, employeeDetails, httpServletResponse);
+    }
+
+    public void generatePdf(Users users, EmployeeDetails employeeDetails, HttpServletResponse httpServletResponse) {
+        try {
+            Object object;
+            Object object2;
+            Image image;
+            Object object3;
+            Object object4;
+            Object object5;
+            ServletOutputStream servletOutputStream;
+            Document document;
+            block21: {
+                InputStream inputStream;
+                ClassPathResource classPathResource;
+                PdfPTable pdfPTable;
+                PdfWriter pdfWriter;
+                block20: {
+                    httpServletResponse.setContentType("application/pdf");
+                    httpServletResponse.setHeader("Content-Disposition", "inline; filename=verification.pdf");
+                    document = new Document(PageSize.A4, 50.0f, 50.0f, 50.0f, 50.0f);
+                    servletOutputStream = httpServletResponse.getOutputStream();
+                    pdfWriter = PdfWriter.getInstance((Document)document, (OutputStream)servletOutputStream);
+                    document.open();
+                    pdfPTable = new PdfPTable(new float[]{1.0f, 3.0f});
+                    pdfPTable.setWidthPercentage(100.0f);
+                    pdfPTable.getDefaultCell().setBorder(0);
+                    try {
+                        classPathResource = new ClassPathResource("static/Images/logo.png");
+                        if (!classPathResource.exists()) break block20;
+                        inputStream = classPathResource.getInputStream();
+                        try {
+                            object5 = inputStream.readAllBytes();
+                            object4 = Image.getInstance((byte[])object5);
+                            object4.scaleAbsolute(120.0f, 70.0f);
+                            object3 = new PdfPCell((Image)object4, false);
+                            object3.setBorder(0);
+                            object3.setHorizontalAlignment(0);
+                            pdfPTable.addCell(object3);
+                        }
+                        finally {
+                            if (inputStream != null) {
+                                inputStream.close();
+                            }
+                        }
+                    }
+                    catch (Exception exception) {
+                        inputStream = new PdfPCell(new Phrase("LOGO", FontFactory.getFont((String)"Helvetica-Bold", (float)14.0f)));
+                        inputStream.setBorder(0);
+                        pdfPTable.addCell((PdfPCell)inputStream);
+                    }
+                }
+                classPathResource = new Paragraph();
+                classPathResource.add((Element)new Phrase("SARG Softech Pvt. Ltd, Pune\n", FontFactory.getFont((String)"Helvetica-Bold", (float)14.0f, (BaseColor)BaseColor.BLACK)));
+                classPathResource.add((Element)new Phrase("Shreya Hub, Office no 13, 3rd floor, Pari Chouk, Mokarwadi, 41, Near CNG Gas Station, Narhe, Pune, Maharashtra 411041", FontFactory.getFont((String)"Helvetica", (float)10.0f)));
+                inputStream = new PdfPCell((Phrase)classPathResource);
+                inputStream.setBorder(0);
+                inputStream.setHorizontalAlignment(0);
+                inputStream.setVerticalAlignment(5);
+                pdfPTable.addCell((PdfPCell)inputStream);
+                document.add((Element)pdfPTable);
+                document.add((Element)new Paragraph("\n"));
+                try {
+                    object5 = new ClassPathResource("static/Images/watermark.png");
+                    if (!object5.exists()) break block21;
+                    object4 = object5.getInputStream();
+                    try {
+                        object3 = ((InputStream)object4).readAllBytes();
+                        image = Image.getInstance((byte[])object3);
+                        image.setAbsolutePosition(100.0f, 200.0f);
+                        image.scaleAbsolute(400.0f, 400.0f);
+                        object2 = pdfWriter.getDirectContentUnder();
+                        object = new PdfGState();
+                        object.setFillOpacity(0.15f);
+                        object2.setGState((PdfGState)object);
+                        object2.addImage(image);
+                    }
+                    finally {
+                        if (object4 != null) {
+                            ((InputStream)object4).close();
+                        }
+                    }
+                }
+                catch (Exception exception) {
+                    System.err.println("Watermark not added: " + exception.getMessage());
+                }
+            }
+            object5 = new Paragraph("Employee Verification Profile", FontFactory.getFont((String)"Helvetica-Bold", (float)14.0f));
+            object5.setAlignment(1);
+            object5.setSpacingAfter(20.0f);
+            document.add((Element)object5);
+            object4 = new PdfPTable(2);
+            object4.setWidthPercentage(100.0f);
+            object4.setSpacingBefore(10.0f);
+            object4.setSpacingAfter(10.0f);
+            object3 = FontFactory.getFont((String)"Helvetica-Bold", (float)11.0f);
+            image = FontFactory.getFont((String)"Helvetica", (float)11.0f);
+            object2 = (arg_0, arg_1) -> UsersService.lambda$generatePdf$16((Font)object3, (Font)image, (PdfPTable)object4, arg_0, arg_1);
+            object = ((users.getFirstname() != null ? users.getFirstname() : "") + " " + (users.getLastname() != null ? users.getLastname() : "")).trim();
+            object2.accept("Full Name:", ((String)object).isEmpty() ? "N/A" : object);
+            object2.accept("Employee ID:", users.getId() != null ? String.valueOf(users.getId()) : "N/A");
+            object2.accept("Designation:", users.getDesignation());
+            object2.accept("Employment Category:", employeeDetails != null ? employeeDetails.getEmploymentCategory() : "N/A");
+            String string = "N/A";
+            if (users.getJoiningDate() != null) {
+                string = new SimpleDateFormat("dd/MM/yyyy").format(users.getJoiningDate());
+            }
+            object2.accept("Date of Joining (DOJ):", string);
+            object2.accept("Work Location:", employeeDetails != null ? employeeDetails.getWorkLocation() : "N/A");
+            object2.accept("Supervisor Name:", employeeDetails != null ? employeeDetails.getSupervisorName() : "N/A");
+            object2.accept("Reason of Leaving:", employeeDetails != null ? employeeDetails.getReasonOfLeaving() : "N/A");
+            object2.accept("Eligible for Rehire:", employeeDetails != null ? employeeDetails.getEligibleForRehire() : "N/A");
+            document.add((Element)object4);
+            document.add((Element)Chunk.NEWLINE);
+            document.add((Element)new Paragraph("This is to confirm that " + (String)object + " was employed with SARG Softech Pvt. Ltd, Pune, in the capacity of " + (users.getDesignation() != null ? users.getDesignation() : "N/A") + " from " + string + ".", FontFactory.getFont((String)"Helvetica", (float)11.0f)));
+            document.add((Element)Chunk.NEWLINE);
+            document.add((Element)new Paragraph("This verification is issued upon request for employment background check purposes only.", FontFactory.getFont((String)"Helvetica", (float)10.0f)));
+            document.add((Element)Chunk.NEWLINE);
+            document.add((Element)new Paragraph("Authorized Signatory", FontFactory.getFont((String)"Helvetica-Bold")));
+            document.add((Element)new Paragraph("HR Manager, SARG Softech Pvt. Ltd", FontFactory.getFont((String)"Helvetica-Bold")));
+            document.add((Element)new Paragraph("Date: " + String.valueOf(LocalDate.now()), FontFactory.getFont((String)"Helvetica-Bold")));
+            document.close();
+            servletOutputStream.flush();
+        }
+        catch (ResponseStatusException responseStatusException) {
+            throw responseStatusException;
+        }
+        catch (Exception exception) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR, "Error while generating PDF: " + exception.getMessage(), (Throwable)exception);
+        }
+    }
+
+    public ResponseEntity<?> getProfileImage(Long l) {
+        Users users = (Users)this.repo.findById(l).orElseThrow(() -> new RuntimeException("User not found with ID: " + l));
+        if (users.getProfilePath() != null && !users.getProfilePath().isEmpty()) {
+            try {
+                Path path = UploadPaths.profile(users.getProfilePath());
+                System.out.println("Looking for profile image at: " + String.valueOf(path.toAbsolutePath()));
+                if (!Files.exists(path, new LinkOption[0])) {
+                    return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)("Profile image file not found at: " + String.valueOf(path.toAbsolutePath())));
+                }
+                byte[] byArray = Files.readAllBytes(path);
+                String string = Files.probeContentType(path);
+                return ResponseEntity.ok().contentType(MediaType.parseMediaType((String)(string != null ? string : "image/jpeg"))).body((Object)byArray);
+            }
+            catch (Exception exception) {
+                return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)("Error reading profile image: " + exception.getMessage()));
+            }
+        }
+        return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Profile image not uploaded for this user");
+    }
+
+    public ResponseEntity<?> getResume(Long l) {
+        Users users = (Users)this.repo.findById(l).orElseThrow(() -> new RuntimeException("User not found with ID: " + l));
+        if (users.getResumePath() != null && !users.getResumePath().isEmpty()) {
+            try {
+                Path path = UploadPaths.resume(users.getResumePath());
+                System.out.println("Looking for resume at: " + String.valueOf(path.toAbsolutePath()));
+                if (!Files.exists(path, new LinkOption[0])) {
+                    return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)("Resume file not found at: " + String.valueOf(path.toAbsolutePath())));
+                }
+                byte[] byArray = Files.readAllBytes(path);
+                String string = Files.probeContentType(path);
+                return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().contentType(MediaType.parseMediaType((String)(string != null ? string : "application/pdf"))).header("Content-Disposition", new String[]{"attachment; filename=\"" + String.valueOf(path.getFileName()) + "\""})).body((Object)byArray);
+            }
+            catch (Exception exception) {
+                return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)("Error reading resume: " + exception.getMessage()));
+            }
+        }
+        return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Resume not uploaded for this user");
+    }
+
+    private static /* synthetic */ void lambda$generatePdf$16(Font font, Font font2, PdfPTable pdfPTable, String string, String string2) {
+        PdfPCell pdfPCell = new PdfPCell(new Phrase(string, font));
+        PdfPCell pdfPCell2 = new PdfPCell(new Phrase(string2 != null ? string2 : "N/A", font2));
+        pdfPCell.setBorder(15);
+        pdfPCell2.setBorder(15);
+        pdfPTable.addCell(pdfPCell);
+        pdfPTable.addCell(pdfPCell2);
+    }
+}

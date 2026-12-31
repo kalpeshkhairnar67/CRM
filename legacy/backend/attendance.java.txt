@@ -1,0 +1,2280 @@
+// ===== com/sarg/CRM/Controller/AttendancesController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.AttendanceOverviewDTO;
+import com.sarg.CRM.DTO.MonthlyAttendanceAndLeaveDTO;
+import com.sarg.CRM.DTO.MonthlyAttendanceSummaryDTO;
+import com.sarg.CRM.DTO.UserMonthlyReportDTO;
+import com.sarg.CRM.DTO.WeeklyAttendanceDto;
+import com.sarg.CRM.DTO.YearlySummaryDTO;
+import com.sarg.CRM.Entity.Attendance;
+import com.sarg.CRM.Service.AttendancesServices;
+import com.sarg.CRM.Service.BulkMonthlyAttendancePdfService;
+import com.sarg.CRM.Service.UsersService;
+import com.sarg.CRM.Utility.TaskPDFGenerator;
+import java.io.ByteArrayInputStream;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/attendance"})
+public class AttendancesController {
+    @Autowired
+    private AttendancesServices attendanceService;
+    MonthlyAttendanceSummaryDTO summary = new MonthlyAttendanceSummaryDTO();
+    @Autowired
+    private BulkMonthlyAttendancePdfService bulkPdfService;
+    @Autowired
+    private UsersService userService;
+
+    @GetMapping(value={"/reports/{userId}"})
+    public List<Attendance> getAttendanceByUserId(@PathVariable Long userId) {
+        return this.attendanceService.getAttendanceByUserId(userId);
+    }
+
+    @GetMapping(value={"/user/{userId}/range"})
+    public Optional<Attendance> getAttendanceByUserIdAndDateRange(@PathVariable Long userId, @RequestParam(value="start") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) LocalDateTime start, @RequestParam(value="end") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) LocalDateTime end) {
+        return this.attendanceService.getAttendanceByUserIdAndDateRange(userId, start, end);
+    }
+
+    @GetMapping(value={"/monthly"})
+    public ResponseEntity<UserMonthlyReportDTO> getMonthlyReport(@RequestParam Long userId, @RequestParam int month, @RequestParam int year) {
+        return ResponseEntity.ok((Object)this.attendanceService.getMonthlyAttendanceReport(userId, month, year));
+    }
+
+    @GetMapping(value={"/reports/pdf"})
+    public ResponseEntity<byte[]> getMonthlyAttendancePDF(@RequestParam Long userId, @RequestParam int month, @RequestParam int year) {
+        UserMonthlyReportDTO report = this.attendanceService.getMonthlyAttendanceReport(userId, month, year);
+        ByteArrayInputStream pdfStream = TaskPDFGenerator.generateMonthlyAttendancePDF(report);
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("Content-Disposition", "inline; filename=Monthly_Attendance_" + userId + "_" + month + ".pdf");
+        return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().headers(headers)).contentType(MediaType.APPLICATION_PDF).body((Object)pdfStream.readAllBytes());
+    }
+
+    @GetMapping(value={"/yearly"})
+    public ResponseEntity<YearlySummaryDTO> getYearlyReport(@RequestParam Long userId, @RequestParam int year) {
+        return ResponseEntity.ok((Object)this.attendanceService.getYearlyAttendanceReport(userId, year));
+    }
+
+    @GetMapping(value={"/login-count/today"})
+    public ResponseEntity<Long> getTodayLoginCount() {
+        return ResponseEntity.ok((Object)this.attendanceService.getTodayLoginCount());
+    }
+
+    @GetMapping(value={"/overview"})
+    public ResponseEntity<List<AttendanceOverviewDTO>> getOverviewByDate(@RequestParam(value="date") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(this.attendanceService.getAttendanceByDate(date));
+    }
+
+    @GetMapping(value={"/attendance/weekly"})
+    public ResponseEntity<List<WeeklyAttendanceDto>> getWeeklyAttendanceWithDate() {
+        return ResponseEntity.ok(this.attendanceService.getWeeklyAttendanceWithDate());
+    }
+
+    @GetMapping(value={"/monthly-summary/employee"})
+    public ResponseEntity<List<MonthlyAttendanceAndLeaveDTO>> getMonthlySummary() {
+        return ResponseEntity.ok(this.attendanceService.getMonthlySummary());
+    }
+}
+
+// ===== com/sarg/CRM/Controller/CalendarController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.CalendarEvent;
+import com.sarg.CRM.Repository.CalendarEventRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.CalendarService;
+import java.time.DateTimeException;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.Month;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/calendar"})
+public class CalendarController {
+    @Autowired
+    private CalendarService calendarService;
+    @Autowired
+    private CalendarEventRepository calendarEventRepository;
+    @Autowired
+    private UserRepo usersRepository;
+
+    @PostMapping(value={"/generate/{year}"})
+    public ResponseEntity<String> generateCalendar(@PathVariable int year) {
+        this.calendarService.generateYearlyCalendar(year);
+        return ResponseEntity.ok((Object)("Calendar for year " + year + " generated."));
+    }
+
+    @GetMapping(value={"/year/{year}"})
+    public List<CalendarEvent> getYearCalendar(@PathVariable int year) {
+        LocalDate start = LocalDate.of(year, 1, 1);
+        LocalDate end = LocalDate.of(year, 12, 31);
+        List<CalendarEvent> scheduledEvents = this.calendarEventRepository.findByDateBetween(start, end);
+        scheduledEvents.forEach(e -> {
+            if (e.getType() == null) {
+                e.setType("EVENT");
+            }
+            if (e.getTitle() == null) {
+                e.setTitle("\ud83d\udcc5 Scheduled Event");
+            }
+        });
+        List users = this.usersRepository.findAll();
+        List<CalendarEvent> birthdayEvents = users.stream().filter(user -> user.getBirthDate() != null).map(user -> {
+            LocalDate birthdayThisYear;
+            LocalDate dob = user.getBirthDate();
+            try {
+                birthdayThisYear = LocalDate.of(year, dob.getMonth(), dob.getDayOfMonth());
+            }
+            catch (DateTimeException e) {
+                if (dob.getMonth() == Month.FEBRUARY && dob.getDayOfMonth() == 29) {
+                    birthdayThisYear = LocalDate.of(year, Month.FEBRUARY, 28);
+                }
+                throw e;
+            }
+            CalendarEvent event = new CalendarEvent();
+            event.setId(null);
+            event.setDate(birthdayThisYear);
+            String first = user.getFirstname() != null ? user.getFirstname() : "";
+            String last = user.getLastname() != null ? user.getLastname() : "";
+            event.setTitle("\ud83c\udf82 Birthday: " + (first + " " + last).trim());
+            event.setEventType("BIRTHDAY");
+            return event;
+        }).toList();
+        ArrayList<CalendarEvent> weekendEvents = new ArrayList<CalendarEvent>();
+        LocalDate current = start;
+        while (!current.isAfter(end)) {
+            if (current.getDayOfWeek() == DayOfWeek.SATURDAY) {
+                CalendarEvent ev = new CalendarEvent();
+                ev.setId(null);
+                ev.setDate(current);
+                ev.setTitle("\ud83d\udcbc Working Saturday");
+                ev.setEventType("WORKING");
+                weekendEvents.add(ev);
+            }
+            current = current.plusDays(1L);
+        }
+        List<CalendarEvent> publicHolidays = List.of(this.createHoliday(year, 1, 26, "\ud83c\uddee\ud83c\uddf3 Republic Day"), this.createHoliday(year, 8, 15, "\ud83c\uddee\ud83c\uddf3 Independence Day"), this.createHoliday(year, 9, 14, "\ud83d\ude4f Ganesh Chaturthi"), this.createHoliday(year, 10, 2, "\ud83d\udd4a\ufe0f Mahatma Gandhi Jayanti"), this.createHoliday(year, 10, 20, "\ud83c\udf89 Dussehra"), this.createHoliday(year, 11, 8, "\ud83e\ude94 Diwali Amavasya (Laxmi Pujan)"), this.createHoliday(year, 11, 10, "\ud83e\ude94 Diwali (Bali Pratipada)"), this.createHoliday(year, 12, 25, "\ud83c\udf84 Christmas Day"));
+        ArrayList<CalendarEvent> allEvents = new ArrayList<CalendarEvent>();
+        allEvents.addAll(scheduledEvents);
+        allEvents.addAll(birthdayEvents);
+        allEvents.addAll(weekendEvents);
+        allEvents.addAll(publicHolidays);
+        return allEvents;
+    }
+
+    private CalendarEvent createHoliday(int year, int month, int day, String title) {
+        CalendarEvent ev = new CalendarEvent();
+        ev.setId(null);
+        ev.setDate(LocalDate.of(year, month, day));
+        ev.setTitle(title);
+        ev.setEventType("HOLIDAY");
+        return ev;
+    }
+
+    @GetMapping(value={"/daily/{date}"})
+    public List<CalendarEvent> getDailyEvents(@PathVariable String date) {
+        return this.calendarEventRepository.findByDate(LocalDate.parse(date));
+    }
+
+    @GetMapping(value={"/birthdays"})
+    public List<CalendarEvent> getAllBirthdays() {
+        return this.calendarService.getAllBirthdays();
+    }
+
+    @GetMapping(value={"/birthdays/{date}"})
+    public List<CalendarEvent> getBirthdaysByDate(@PathVariable String date) {
+        LocalDate localDate = LocalDate.parse(date);
+        return this.calendarService.getBirthdaysByDate(localDate);
+    }
+
+    @GetMapping(value={"/all"})
+    public ResponseEntity<?> getAllEvents() {
+        List events = this.calendarEventRepository.findAll();
+        return ResponseEntity.ok().body(Map.of("message", "Calendar events fetched successfully"));
+    }
+}
+
+// ===== com/sarg/CRM/Controller/EventController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Event;
+import com.sarg.CRM.Service.EventService;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/user"})
+@CrossOrigin(value={"*"})
+public class EventController {
+    @Autowired
+    private EventService eventService;
+
+    @PostMapping(value={"/add-event"})
+    public ResponseEntity<?> createEvent(@RequestBody Event event) {
+        Event savedEvent = this.eventService.createEvent(event);
+        return ResponseEntity.ok().body(Map.of("message", "Event created and Notify all "));
+    }
+
+    @GetMapping(value={"/get-all-event"})
+    public ResponseEntity<List<Event>> getAllEvents() {
+        return ResponseEntity.ok(this.eventService.getAllEvents());
+    }
+
+    @GetMapping(value={"/get-by-event-id/{id}"})
+    public ResponseEntity<Event> getEventById(@PathVariable Long id) {
+        return this.eventService.getEventById(id).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+    }
+
+    @GetMapping(value={"/events-by-date"})
+    public ResponseEntity<List<Event>> getEventsByDate(@RequestParam(value="date") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date) {
+        List<Event> events = this.eventService.getEventsByDate(date);
+        return ResponseEntity.ok(events);
+    }
+
+    @PutMapping(value={"/update-event/{id}"})
+    public ResponseEntity<Event> updateEvent(@PathVariable Long id, @RequestBody Event event) {
+        return ResponseEntity.ok((Object)this.eventService.updateEvent(id, event));
+    }
+
+    @DeleteMapping(value={"/delete-event/{id}"})
+    public ResponseEntity<String> deleteEvent(@PathVariable Long id) {
+        this.eventService.deleteEvent(id);
+        return ResponseEntity.ok((Object)"Event deleted successfully.");
+    }
+
+    @GetMapping(value={"/notification/today"})
+    public ResponseEntity<List<Map<String, String>>> getAllEventNotificationsWithTimeLeft() {
+        return ResponseEntity.ok(this.eventService.getAllEventNotificationsWithTimeLeft());
+    }
+
+    @PutMapping(value={"/notification/seen/{id}"})
+    public ResponseEntity<String> markEventAsSeen(@PathVariable Long id) {
+        Optional<Event> optionalEvent = this.eventService.getEventById(id);
+        if (optionalEvent.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        Event event = optionalEvent.get();
+        event.setSeen(true);
+        this.eventService.createEvent(event);
+        return ResponseEntity.ok((Object)"Marked as seen");
+    }
+}
+
+// ===== com/sarg/CRM/DTO/AttendanceDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+
+public class AttendanceDTO {
+    private LocalDate date;
+    private LocalTime loginTime;
+    private LocalTime logoutTime;
+    private String status;
+    private String workingHours;
+    private String notes;
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public LocalTime getLoginTime() {
+        return this.loginTime;
+    }
+
+    public void setLoginTime(LocalTime loginTime) {
+        this.loginTime = loginTime;
+    }
+
+    public LocalTime getLogoutTime() {
+        return this.logoutTime;
+    }
+
+    public void setLogoutTime(LocalTime logoutTime) {
+        this.logoutTime = logoutTime;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getWorkingHours() {
+        return this.workingHours;
+    }
+
+    public void setWorkingHours(String workingHours) {
+        this.workingHours = workingHours;
+    }
+
+    public String getNotes() {
+        return this.notes;
+    }
+
+    public void setNotes(String notes) {
+        this.notes = notes;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/AttendanceOverviewDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+
+public class AttendanceOverviewDTO {
+    private Long id;
+    private String firstname;
+    private String lastname;
+    private String designation;
+    private LocalDate date;
+    private String loginTime;
+    private String logoutTime;
+    private String workHours;
+    private String status;
+
+    public AttendanceOverviewDTO() {
+    }
+
+    public AttendanceOverviewDTO(Long id, String firstname, String lastname, String designation, LocalDate date, String loginTime, String logoutTime, String workHours, String status) {
+        this.id = id;
+        this.firstname = firstname;
+        this.lastname = lastname;
+        this.designation = designation;
+        this.date = date;
+        this.loginTime = loginTime;
+        this.logoutTime = logoutTime;
+        this.workHours = workHours;
+        this.status = status;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getLastname() {
+        return this.lastname;
+    }
+
+    public void setLastname(String lastname) {
+        this.lastname = lastname;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public String getLoginTime() {
+        return this.loginTime;
+    }
+
+    public void setLoginTime(String loginTime) {
+        this.loginTime = loginTime;
+    }
+
+    public String getLogoutTime() {
+        return this.logoutTime;
+    }
+
+    public void setLogoutTime(String logoutTime) {
+        this.logoutTime = logoutTime;
+    }
+
+    public String getWorkHours() {
+        return this.workHours;
+    }
+
+    public void setWorkHours(String workHours) {
+        this.workHours = workHours;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/DailyAttendanceDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+public class DailyAttendanceDTO {
+    private LocalDate date;
+    private String dayOfWeek;
+    private String status;
+    @JsonFormat(pattern="yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime loginTime;
+    @JsonFormat(pattern="yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime logoutTime;
+    private Integer workedMinutes;
+    private String workedTime;
+    private double workHours;
+    private double overtime;
+
+    public LocalDateTime getLoginTime() {
+        return this.loginTime;
+    }
+
+    public void setLoginTime(LocalDateTime loginTime) {
+        this.loginTime = loginTime;
+    }
+
+    public LocalDateTime getLogoutTime() {
+        return this.logoutTime;
+    }
+
+    public void setLogoutTime(LocalDateTime logoutTime) {
+        this.logoutTime = logoutTime;
+    }
+
+    public void setWorkHours(double workHours) {
+        this.workHours = workHours;
+    }
+
+    public double getOvertime() {
+        return this.overtime;
+    }
+
+    public void setOvertime(double overtime) {
+        this.overtime = overtime;
+    }
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public String getDayOfWeek() {
+        return this.dayOfWeek;
+    }
+
+    public void setDayOfWeek(String dayOfWeek) {
+        this.dayOfWeek = dayOfWeek;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public Integer getWorkedMinutes() {
+        return this.workedMinutes;
+    }
+
+    public void setWorkedMinutes(Integer workedMinutes) {
+        this.workedMinutes = workedMinutes;
+    }
+
+    public String getWorkedTime() {
+        return this.workedTime;
+    }
+
+    public void setWorkedTime(String workedTime) {
+        this.workedTime = workedTime;
+    }
+
+    public Double getWorkHours() {
+        return this.workHours;
+    }
+
+    public void setWorkHours(Double workHours) {
+        this.workHours = workHours;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/MonthlyAttendanceAndLeaveDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+public class MonthlyAttendanceAndLeaveDTO {
+    private String month;
+    private int present;
+    private int leave;
+    @JsonIgnore
+    private String key;
+    private int year;
+
+    public MonthlyAttendanceAndLeaveDTO(String month, int present, int leave, String key, int year) {
+        this.month = month;
+        this.present = present;
+        this.leave = leave;
+        this.key = key;
+        this.year = year;
+    }
+
+    public int getYear() {
+        return this.year;
+    }
+
+    public void setYear(int year) {
+        this.year = year;
+    }
+
+    public String getMonth() {
+        return this.month;
+    }
+
+    public void setMonth(String month) {
+        this.month = month;
+    }
+
+    public int getPresent() {
+        return this.present;
+    }
+
+    public void setPresent(int present) {
+        this.present = present;
+    }
+
+    public int getLeave() {
+        return this.leave;
+    }
+
+    public void setLeave(int leave) {
+        this.leave = leave;
+    }
+
+    public String getKey() {
+        return this.key;
+    }
+
+    public void setKey(String key) {
+        this.key = key;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/MonthlyAttendanceDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class MonthlyAttendanceDTO {
+    private Long userId;
+    private String userName;
+    private String role;
+    private String designation;
+    private int year;
+    private int month;
+    private int totalDays;
+    private int presentDays;
+    private int halfDays;
+    private int lateDays;
+    private int absentDays;
+    private double totalWorkHours;
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getUserName() {
+        return this.userName;
+    }
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+    }
+
+    public String getRole() {
+        return this.role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public int getYear() {
+        return this.year;
+    }
+
+    public void setYear(int year) {
+        this.year = year;
+    }
+
+    public int getMonth() {
+        return this.month;
+    }
+
+    public void setMonth(int month) {
+        this.month = month;
+    }
+
+    public int getTotalDays() {
+        return this.totalDays;
+    }
+
+    public void setTotalDays(int totalDays) {
+        this.totalDays = totalDays;
+    }
+
+    public int getPresentDays() {
+        return this.presentDays;
+    }
+
+    public void setPresentDays(int presentDays) {
+        this.presentDays = presentDays;
+    }
+
+    public int getHalfDays() {
+        return this.halfDays;
+    }
+
+    public void setHalfDays(int halfDays) {
+        this.halfDays = halfDays;
+    }
+
+    public int getLateDays() {
+        return this.lateDays;
+    }
+
+    public void setLateDays(int lateDays) {
+        this.lateDays = lateDays;
+    }
+
+    public int getAbsentDays() {
+        return this.absentDays;
+    }
+
+    public void setAbsentDays(int absentDays) {
+        this.absentDays = absentDays;
+    }
+
+    public double getTotalWorkHours() {
+        return this.totalWorkHours;
+    }
+
+    public void setTotalWorkHours(double totalWorkHours) {
+        this.totalWorkHours = totalWorkHours;
+    }
+
+    public boolean equals(Object o) {
+        if (o == this) {
+            return true;
+        }
+        if (!(o instanceof MonthlyAttendanceDTO)) {
+            return false;
+        }
+        MonthlyAttendanceDTO other = (MonthlyAttendanceDTO)o;
+        if (!other.canEqual(this)) {
+            return false;
+        }
+        if (this.getYear() != other.getYear()) {
+            return false;
+        }
+        if (this.getMonth() != other.getMonth()) {
+            return false;
+        }
+        if (this.getTotalDays() != other.getTotalDays()) {
+            return false;
+        }
+        if (this.getPresentDays() != other.getPresentDays()) {
+            return false;
+        }
+        if (this.getHalfDays() != other.getHalfDays()) {
+            return false;
+        }
+        if (this.getLateDays() != other.getLateDays()) {
+            return false;
+        }
+        if (this.getAbsentDays() != other.getAbsentDays()) {
+            return false;
+        }
+        if (Double.compare(this.getTotalWorkHours(), other.getTotalWorkHours()) != 0) {
+            return false;
+        }
+        Long this$userId = this.getUserId();
+        Long other$userId = other.getUserId();
+        if (this$userId == null ? other$userId != null : !((Object)this$userId).equals(other$userId)) {
+            return false;
+        }
+        String this$userName = this.getUserName();
+        String other$userName = other.getUserName();
+        if (this$userName == null ? other$userName != null : !this$userName.equals(other$userName)) {
+            return false;
+        }
+        String this$role = this.getRole();
+        String other$role = other.getRole();
+        if (this$role == null ? other$role != null : !this$role.equals(other$role)) {
+            return false;
+        }
+        String this$designation = this.getDesignation();
+        String other$designation = other.getDesignation();
+        return !(this$designation == null ? other$designation != null : !this$designation.equals(other$designation));
+    }
+
+    protected boolean canEqual(Object other) {
+        return other instanceof MonthlyAttendanceDTO;
+    }
+
+    public int hashCode() {
+        int PRIME = 59;
+        int result = 1;
+        result = result * 59 + this.getYear();
+        result = result * 59 + this.getMonth();
+        result = result * 59 + this.getTotalDays();
+        result = result * 59 + this.getPresentDays();
+        result = result * 59 + this.getHalfDays();
+        result = result * 59 + this.getLateDays();
+        result = result * 59 + this.getAbsentDays();
+        long $totalWorkHours = Double.doubleToLongBits(this.getTotalWorkHours());
+        result = result * 59 + (int)($totalWorkHours >>> 32 ^ $totalWorkHours);
+        Long $userId = this.getUserId();
+        result = result * 59 + ($userId == null ? 43 : ((Object)$userId).hashCode());
+        String $userName = this.getUserName();
+        result = result * 59 + ($userName == null ? 43 : $userName.hashCode());
+        String $role = this.getRole();
+        result = result * 59 + ($role == null ? 43 : $role.hashCode());
+        String $designation = this.getDesignation();
+        result = result * 59 + ($designation == null ? 43 : $designation.hashCode());
+        return result;
+    }
+
+    public String toString() {
+        return "MonthlyAttendanceDTO(userId=" + this.getUserId() + ", userName=" + this.getUserName() + ", role=" + this.getRole() + ", designation=" + this.getDesignation() + ", year=" + this.getYear() + ", month=" + this.getMonth() + ", totalDays=" + this.getTotalDays() + ", presentDays=" + this.getPresentDays() + ", halfDays=" + this.getHalfDays() + ", lateDays=" + this.getLateDays() + ", absentDays=" + this.getAbsentDays() + ", totalWorkHours=" + this.getTotalWorkHours() + ")";
+    }
+
+    public MonthlyAttendanceDTO(Long userId, String userName, String role, String designation, int year, int month, int totalDays, int presentDays, int halfDays, int lateDays, int absentDays, double totalWorkHours) {
+        this.userId = userId;
+        this.userName = userName;
+        this.role = role;
+        this.designation = designation;
+        this.year = year;
+        this.month = month;
+        this.totalDays = totalDays;
+        this.presentDays = presentDays;
+        this.halfDays = halfDays;
+        this.lateDays = lateDays;
+        this.absentDays = absentDays;
+        this.totalWorkHours = totalWorkHours;
+    }
+
+    public MonthlyAttendanceDTO() {
+    }
+}
+
+// ===== com/sarg/CRM/DTO/MonthlyAttendanceSummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class MonthlyAttendanceSummaryDTO {
+    private Long userId;
+    private String userName;
+    private String designation;
+    private long presentDays;
+    private double totalHours;
+    private int totalDays;
+
+    public MonthlyAttendanceSummaryDTO() {
+    }
+
+    public MonthlyAttendanceSummaryDTO(Long userId, String userName, String designation, long presentDays, double totalHours, int totalDays) {
+        this.userId = userId;
+        this.userName = userName;
+        this.designation = designation;
+        this.presentDays = presentDays;
+        this.totalHours = totalHours;
+        this.totalDays = totalDays;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getUserName() {
+        return this.userName;
+    }
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public long getPresentDays() {
+        return this.presentDays;
+    }
+
+    public void setPresentDays(long presentDays) {
+        this.presentDays = presentDays;
+    }
+
+    public double getTotalHours() {
+        return this.totalHours;
+    }
+
+    public void setTotalHours(double totalHours) {
+        this.totalHours = totalHours;
+    }
+
+    public int getTotalDays() {
+        return this.totalDays;
+    }
+
+    public void setTotalDays(int totalDays) {
+        this.totalDays = totalDays;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/WeeklyAttendanceDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+
+public class WeeklyAttendanceDto {
+    private String day;
+    private LocalDate date;
+    private int intern;
+    private int employee;
+
+    public WeeklyAttendanceDto(String day, LocalDate date, int intern, int employee) {
+        this.day = day;
+        this.date = date;
+        this.intern = intern;
+        this.employee = employee;
+    }
+
+    public String getDay() {
+        return this.day;
+    }
+
+    public void setDay(String day) {
+        this.day = day;
+    }
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public int getIntern() {
+        return this.intern;
+    }
+
+    public void setIntern(int intern) {
+        this.intern = intern;
+    }
+
+    public int getEmployee() {
+        return this.employee;
+    }
+
+    public void setEmployee(int employee) {
+        this.employee = employee;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Attendance.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.CommonBaseModel;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Entity
+public class Attendance
+extends CommonBaseModel {
+    @ManyToOne
+    @JoinColumn(name="user_id")
+    private Users user;
+    private LocalDate date;
+    @Column(nullable=false)
+    private LocalDateTime loginTime;
+    @Column
+    private LocalDateTime logoutTime;
+    @Column
+    private Double workHours;
+    private Integer workedMinutes;
+    @Column
+    private Double overtime;
+    @Column(nullable=false)
+    private String status;
+
+    public Attendance() {
+    }
+
+    public Attendance(Users user, LocalDate date, LocalDateTime loginTime, LocalDateTime logoutTime, Double workHours, Integer workedMinutes, Double overtime, String status) {
+        this.user = user;
+        this.date = date;
+        this.loginTime = loginTime;
+        this.logoutTime = logoutTime;
+        this.workHours = workHours;
+        this.workedMinutes = workedMinutes;
+        this.overtime = overtime;
+        this.status = status;
+    }
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public Users getUser() {
+        return this.user;
+    }
+
+    public void setUser(Users user) {
+        this.user = user;
+    }
+
+    public LocalDateTime getLoginTime() {
+        return this.loginTime;
+    }
+
+    public void setLoginTime(LocalDateTime loginTime) {
+        this.loginTime = loginTime;
+    }
+
+    public LocalDateTime getLogoutTime() {
+        return this.logoutTime;
+    }
+
+    public void setLogoutTime(LocalDateTime logoutTime) {
+        this.logoutTime = logoutTime;
+    }
+
+    public Double getWorkHours() {
+        return this.workHours;
+    }
+
+    public void setWorkHours(Double workHours) {
+        this.workHours = workHours;
+    }
+
+    public Double getOvertime() {
+        return this.overtime;
+    }
+
+    public void setOvertime(Double overtime) {
+        this.overtime = overtime;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public Integer getWorkedMinutes() {
+        return this.workedMinutes;
+    }
+
+    public void setWorkedMinutes(Integer workedMinutes) {
+        this.workedMinutes = workedMinutes;
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public static class Builder {
+        private Users user;
+        private LocalDate date;
+        private LocalDateTime loginTime;
+        private LocalDateTime logoutTime;
+        private Double workHours;
+        private Double overtime;
+        private String status;
+        private Integer workedMinutes;
+
+        public Builder user(Users user) {
+            this.user = user;
+            return this;
+        }
+
+        public Builder date(LocalDate date) {
+            this.date = date;
+            return this;
+        }
+
+        public Builder loginTime(LocalDateTime loginTime) {
+            this.loginTime = loginTime;
+            return this;
+        }
+
+        public Builder logoutTime(LocalDateTime logoutTime) {
+            this.logoutTime = logoutTime;
+            return this;
+        }
+
+        public Builder workHours(Double workHours) {
+            this.workHours = workHours;
+            return this;
+        }
+
+        public Builder workedMinutes(Integer workedMinutes) {
+            this.workedMinutes = workedMinutes;
+            return this;
+        }
+
+        public Builder overtime(Double overtime) {
+            this.overtime = overtime;
+            return this;
+        }
+
+        public Builder status(String status) {
+            this.status = status;
+            return this;
+        }
+
+        public Attendance build() {
+            return new Attendance(this.user, this.date, this.loginTime, this.logoutTime, this.workHours, this.workedMinutes, this.overtime, this.status);
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Entity/AttendanceData.java =====
+package com.sarg.CRM.Entity;
+
+public class AttendanceData {
+    private Integer workingDays;
+    private Integer presentDays;
+    private Integer paidLeaves;
+    private Integer unpaidLeaves;
+    private Integer overtimeHours;
+
+    public Integer getWorkingDays() {
+        return this.workingDays;
+    }
+
+    public void setWorkingDays(Integer workingDays) {
+        this.workingDays = workingDays;
+    }
+
+    public Integer getPresentDays() {
+        return this.presentDays;
+    }
+
+    public void setPresentDays(Integer presentDays) {
+        this.presentDays = presentDays;
+    }
+
+    public Integer getPaidLeaves() {
+        return this.paidLeaves;
+    }
+
+    public void setPaidLeaves(Integer paidLeaves) {
+        this.paidLeaves = paidLeaves;
+    }
+
+    public Integer getUnpaidLeaves() {
+        return this.unpaidLeaves;
+    }
+
+    public void setUnpaidLeaves(Integer unpaidLeaves) {
+        this.unpaidLeaves = unpaidLeaves;
+    }
+
+    public Integer getOvertimeHours() {
+        return this.overtimeHours;
+    }
+
+    public void setOvertimeHours(Integer overtimeHours) {
+        this.overtimeHours = overtimeHours;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/CalendarEvent.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import java.time.LocalDate;
+
+@Entity
+public class CalendarEvent {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String title;
+    private LocalDate date;
+    private boolean isHoliday;
+    private String eventType;
+    private String type;
+
+    public CalendarEvent(String title, LocalDate date, boolean isHoliday, String eventType) {
+        this.id = this.id;
+        this.title = title;
+        this.date = date;
+        this.isHoliday = isHoliday;
+        this.eventType = eventType;
+        this.type = this.type;
+    }
+
+    public CalendarEvent() {
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getTitle() {
+        return this.title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public boolean isHoliday() {
+        return this.isHoliday;
+    }
+
+    public void setHoliday(boolean holiday) {
+        this.isHoliday = holiday;
+    }
+
+    public String getEventType() {
+        return this.eventType;
+    }
+
+    public void setEventType(String eventType) {
+        this.eventType = eventType;
+    }
+
+    public String getType() {
+        return this.type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Event.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+
+@Entity
+@Table(name="events")
+public class Event {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String eventName;
+    private LocalDate eventDate;
+    private LocalTime eventTime;
+    private String venue;
+    private double eventBudget;
+    @Column(nullable=false)
+    private boolean seen = false;
+    @Column(length=2000)
+    private String eventDescription;
+    @Transient
+    private String formattedTime;
+
+    public String getFormattedTime() {
+        if (this.eventTime != null) {
+            return this.eventTime.format(DateTimeFormatter.ofPattern("hh:mm a"));
+        }
+        return null;
+    }
+
+    public Event() {
+    }
+
+    public Event(String eventName, LocalDate eventDate, LocalTime eventTime, double eventBudget, String eventDescription, String type) {
+        this.eventName = eventName;
+        this.eventDate = eventDate;
+        this.eventTime = eventTime;
+        this.eventBudget = eventBudget;
+        this.eventDescription = eventDescription;
+    }
+
+    public boolean isSeen() {
+        return this.seen;
+    }
+
+    public void setSeen(boolean seen) {
+        this.seen = seen;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getEventName() {
+        return this.eventName;
+    }
+
+    public void setEventName(String eventName) {
+        this.eventName = eventName;
+    }
+
+    public LocalDate getEventDate() {
+        return this.eventDate;
+    }
+
+    public void setEventDate(LocalDate eventDate) {
+        this.eventDate = eventDate;
+    }
+
+    public LocalTime getEventTime() {
+        return this.eventTime;
+    }
+
+    public void setEventTime(LocalTime eventTime) {
+        this.eventTime = eventTime;
+    }
+
+    public double getEventBudget() {
+        return this.eventBudget;
+    }
+
+    public void setEventBudget(double eventBudget) {
+        this.eventBudget = eventBudget;
+    }
+
+    public String getEventDescription() {
+        return this.eventDescription;
+    }
+
+    public void setEventDescription(String eventDescription) {
+        this.eventDescription = eventDescription;
+    }
+
+    public String getVenue() {
+        return this.venue;
+    }
+
+    public void setVenue(String venue) {
+        this.venue = venue;
+    }
+}
+
+// ===== com/sarg/CRM/Repository/AttendanceRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Attendance;
+import com.sarg.CRM.Entity.Users;
+import jakarta.transaction.Transactional;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface AttendanceRepository
+extends JpaRepository<Attendance, Long> {
+    public Optional<Attendance> findByUserIdAndLoginTimeBetween(Long var1, LocalDateTime var2, LocalDateTime var3);
+
+    public List<Attendance> findByLoginTimeBetweenAndStatus(LocalDateTime var1, LocalDateTime var2, String var3);
+
+    public List<Attendance> findByUserAndLoginTimeBetween(Users var1, LocalDateTime var2, LocalDateTime var3);
+
+    public List<Attendance> findByUserId(Long var1);
+
+    @Query(value="SELECT COUNT(DISTINCT user_id) FROM attendance WHERE DATE(login_time) = :date AND status <> 'Absent'", nativeQuery=true)
+    public Long countLoggedInUsersByDate(@Param(value="date") LocalDate var1);
+
+    @Query(value="SELECT * FROM attendance WHERE user_id = :userId AND MONTH(login_time) = :month AND YEAR(login_time) = :year ORDER BY login_time ASC", nativeQuery=true)
+    public List<Attendance> findMonthlyAttendance(@Param(value="userId") Long var1, @Param(value="month") int var2, @Param(value="year") int var3);
+
+    @Query(value="SELECT a FROM Attendance a WHERE a.user.id = :userId AND YEAR(a.loginTime) = :year")
+    public List<Attendance> findYearlyAttendance(@Param(value="userId") Long var1, @Param(value="year") int var2);
+
+    @Query(value="SELECT COUNT(DISTINCT a.user.id) FROM Attendance a WHERE a.date = :today AND a.loginTime IS NOT NULL AND a.logoutTime IS NULL AND a.user.active = true")
+    public long countTodayActiveLoggedInUsers(@Param(value="today") LocalDate var1);
+
+    @Query(value="SELECT COUNT(DISTINCT a.user.id) FROM Attendance a WHERE a.date = :today AND a.loginTime IS NOT NULL AND a.logoutTime IS NOT NULL AND a.user.active = true AND a.user.id NOT IN (SELECT b.user.id FROM Attendance b WHERE b.date = :today AND b.loginTime IS NOT NULL AND b.logoutTime IS NULL AND b.user.active = true)")
+    public long countTodayActiveLoggedOutUsers(@Param(value="today") LocalDate var1);
+
+    @Query(value="SELECT a.user.id, a.user.firstname, a.user.lastname, a.user.designation, a.date, MIN(a.loginTime), MAX(a.logoutTime), SUM(a.workedMinutes), a.status FROM Attendance a WHERE a.date = :date GROUP BY a.user.id, a.user.firstname, a.user.lastname, a.user.designation, a.date, a.status ORDER BY a.user.firstname")
+    public List<Object[]> findAttendanceRawByDate(@Param(value="date") LocalDate var1);
+
+    @Query(value="SELECT MONTH(a.login_time) AS month, COUNT(*) AS totalDays, SUM(a.work_hours) AS totalHours FROM attendance a WHERE YEAR(a.login_time) = :year GROUP BY MONTH(a.login_time)", nativeQuery=true)
+    public List<Object[]> getMonthlySummaryByYear(@Param(value="year") int var1);
+
+    public List<Attendance> findByUserIdAndLoginTimeBetween(Long var1, LocalDate var2, LocalDate var3);
+
+    public List<Attendance> findByUser_IdAndDateBetween(Long var1, LocalDate var2, LocalDate var3);
+
+    @Query(value="    SELECT\n        u.id AS userId,\n        u.firstname AS userName,\n        u.username AS role,\n        u.designation,\n        DAY(LAST_DAY(STR_TO_DATE(CONCAT(:year, '-', :month, '-01'), '%Y-%m-%d'))) AS total_days,\n\n        COUNT(CASE WHEN a.status = 'Present' THEN 1 END) AS present_days,\n        COUNT(CASE WHEN a.status = 'Half Day' THEN 1 END) AS half_days,\n        COUNT(CASE WHEN a.status = 'Late' THEN 1 END) AS late_days,\n\n        SUM(CASE\n            WHEN a.login_time IS NOT NULL AND a.logout_time IS NOT NULL\n            THEN TIMESTAMPDIFF(MINUTE, a.login_time, a.logout_time) / 60.0\n            ELSE 0\n        END) AS total_hours\n\n    FROM users u\n    LEFT JOIN attendance a ON u.id = a.user_id\n        AND MONTH(a.login_time) = :month\n        AND YEAR(a.login_time) = :year\n    GROUP BY u.id, u.firstname, u.username, u.designation\n", nativeQuery=true)
+    public List<Object[]> getAttendanceSummaryByMonthAndYear(@Param(value="month") int var1, @Param(value="year") int var2);
+
+    @Query(value="SELECT\n  a.date,\n  DATE_FORMAT(a.date, '%a') as day,\n  SUM(CASE WHEN u.internship_status = 'Intern' THEN 1 ELSE 0 END) as intern,\n  SUM(CASE WHEN u.internship_status IS NULL OR u.internship_status != 'Intern' THEN 1 ELSE 0 END) as employee\nFROM attendance a\nJOIN users u ON a.user_id = u.id\nWHERE a.date >= CURDATE() - INTERVAL WEEKDAY(CURDATE()) DAY\n  AND a.date <= CURDATE() - INTERVAL WEEKDAY(CURDATE()) - 6 + 6 DAY\nGROUP BY a.date\nORDER BY a.date\n", nativeQuery=true)
+    public List<Object[]> getWeeklyAttendanceWithDate();
+
+    @Query(value="SELECT MONTH(a.date), YEAR(a.date), COUNT(a) FROM Attendance a WHERE a.loginTime IS NOT NULL GROUP BY YEAR(a.date), MONTH(a.date) ORDER BY YEAR(a.date), MONTH(a.date)")
+    public List<Object[]> findMonthlyPresentCounts();
+
+    @Modifying
+    @Transactional
+    @Query(value="UPDATE Attendance a SET a.user = null WHERE a.user.id = :userId")
+    public void detachUserFromAttendance(@Param(value="userId") Long var1);
+
+    public Optional<Attendance> findFirstByUserAndDateAndLogoutTimeIsNullOrderByLoginTimeDesc(Users var1, LocalDate var2);
+
+    public Optional<Attendance> findTopByUserAndLogoutTimeIsNullOrderByLoginTimeDesc(Users var1);
+
+    public List<Attendance> findByUserAndDateOrderByLoginTimeDesc(Users var1, LocalDate var2);
+
+    @Query(value="SELECT COUNT(a) FROM Attendance a WHERE a.user.id = :userId AND a.status = :status AND MONTH(a.loginTime) = :month AND YEAR(a.loginTime) = :year")
+    public long countByUserAndStatusAndMonth(Long var1, String var2, int var3, int var4);
+
+    public List<Attendance> findByUser(Users var1);
+}
+
+// ===== com/sarg/CRM/Repository/CalendarEventRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.CalendarEvent;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface CalendarEventRepository
+extends JpaRepository<CalendarEvent, Long> {
+    public List<CalendarEvent> findByDate(LocalDate var1);
+
+    public List<CalendarEvent> findByDateBetween(LocalDate var1, LocalDate var2);
+
+    public List<CalendarEvent> findByType(String var1);
+
+    public List<CalendarEvent> findByDateAndType(LocalDate var1, String var2);
+}
+
+// ===== com/sarg/CRM/Repository/EventRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Event;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface EventRepository
+extends JpaRepository<Event, Long> {
+    public List<Event> findByEventDate(LocalDate var1);
+}
+
+// ===== com/sarg/CRM/Service/AttendancesServices.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.AttendanceDTO;
+import com.sarg.CRM.DTO.AttendanceOverviewDTO;
+import com.sarg.CRM.DTO.DailyAttendanceDTO;
+import com.sarg.CRM.DTO.MonthSummaryDTO;
+import com.sarg.CRM.DTO.MonthlyAttendanceAndLeaveDTO;
+import com.sarg.CRM.DTO.MonthlyAttendanceDTO;
+import com.sarg.CRM.DTO.UserMonthlyReportDTO;
+import com.sarg.CRM.DTO.WeeklyAttendanceDto;
+import com.sarg.CRM.DTO.YearlySummaryDTO;
+import com.sarg.CRM.Entity.Attendance;
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.AttendanceRepository;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import java.lang.invoke.CallSite;
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.Month;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class AttendancesServices {
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+    @Autowired
+    private AttendanceRepository attendanceRepository;
+
+    public List<Attendance> getAttendanceByUserId(Long userId) {
+        return this.attendanceRepository.findByUserId(userId);
+    }
+
+    public Optional<Attendance> getAttendanceByUserIdAndDateRange(Long userId, LocalDateTime start, LocalDateTime end) {
+        return this.attendanceRepository.findByUserIdAndLoginTimeBetween(userId, start, end);
+    }
+
+    public UserMonthlyReportDTO getMonthlyAttendanceReport(Long userId, int month, int year) {
+        Users user = (Users)this.userRepo.findById(userId).orElseThrow(() -> new RuntimeException("User not found: " + userId));
+        List<Attendance> records = this.attendanceRepository.findMonthlyAttendance(userId, month, year);
+        System.out.println("[ATTENDANCE] userId=" + userId + " month=" + month + " year=" + year + " records found=" + records.size());
+        records.forEach(r -> System.out.println("  -> id=" + r.getId() + " date=" + String.valueOf(r.getDate()) + " loginTime=" + String.valueOf(r.getLoginTime()) + " logoutTime=" + String.valueOf(r.getLogoutTime())));
+        List<LeaveRequest> leaves = this.leaveRequestRepository.findApprovedLeavesByUserAndMonth(userId, month, year);
+        HashMap<LocalDate, CallSite> leaveDateTypeMap = new HashMap<LocalDate, CallSite>();
+        for (LeaveRequest leave : leaves) {
+            if (leave.getFromDate() == null || leave.getToDate() == null) continue;
+            LocalDate d = leave.getFromDate();
+            while (!d.isAfter(leave.getToDate())) {
+                if (d.getMonthValue() == month && d.getYear() == year) {
+                    leaveDateTypeMap.put(d, (CallSite)((Object)(leave.getLeaveType() + "|" + leave.getLeavePaymentType())));
+                }
+                d = d.plusDays(1L);
+            }
+        }
+        Map<LocalDate, List<Attendance>> dailyAttendanceMap = records.stream().collect(Collectors.groupingBy(a -> a.getLoginTime().toLocalDate()));
+        ArrayList<DailyAttendanceDTO> dailyList = new ArrayList<DailyAttendanceDTO>();
+        LocalDate start = LocalDate.of(year, month, 1);
+        LocalDate end = start.withDayOfMonth(start.lengthOfMonth());
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        LocalDateTime nowIST = LocalDateTime.now(ZoneId.of("Asia/Kolkata"));
+        LocalDate todayByLoginTime = nowIST.toLocalDate();
+        double totalWorkHours = 0.0;
+        double totalOvertime = 0.0;
+        long totalWorkedMinutes = 0L;
+        long presentDays = 0L;
+        long absentDays = 0L;
+        long leaveDays = 0L;
+        long totalWorkingDays = 0L;
+        int sickLeaveUsedThisYear = this.leaveRequestRepository.countApprovedSickLeavesThisYear(userId);
+        int paidLeaveUsedThisMonth = this.leaveRequestRepository.countApprovedPaidLeavesThisMonth(userId, month, year);
+        LocalDate date = start;
+        while (!date.isAfter(end)) {
+            DayOfWeek dayOfWeek = date.getDayOfWeek();
+            if (dayOfWeek != DayOfWeek.SUNDAY) {
+                ++totalWorkingDays;
+                DailyAttendanceDTO dto = new DailyAttendanceDTO();
+                dto.setDate(date);
+                dto.setDayOfWeek(dayOfWeek.toString());
+                if (date.isAfter(todayByLoginTime)) {
+                    dto.setStatus("Upcoming");
+                    dto.setWorkHours(0.0);
+                    dto.setOvertime(0.0);
+                    dto.setWorkedTime("0 hrs 0 min");
+                } else if (dailyAttendanceMap.containsKey(date)) {
+                    LocalTime loginTime;
+                    List<Attendance> dayRecords = dailyAttendanceMap.get(date);
+                    dayRecords.sort(Comparator.comparing(Attendance::getLoginTime));
+                    LocalDateTime firstLogin = dayRecords.get(0).getLoginTime();
+                    LocalDateTime lastLogout = dayRecords.stream().filter(a -> a.getLogoutTime() != null).map(Attendance::getLogoutTime).max(LocalDateTime::compareTo).orElse(null);
+                    LocalDate finalDate = date;
+                    int workedMinutes = dayRecords.stream().mapToInt(a -> {
+                        if (a.getWorkedMinutes() != null && a.getWorkedMinutes() > 0) {
+                            return a.getWorkedMinutes();
+                        }
+                        if (a.getLoginTime() != null && a.getLogoutTime() != null) {
+                            return (int)Duration.between(a.getLoginTime(), a.getLogoutTime()).toMinutes();
+                        }
+                        if (a.getLoginTime() != null && a.getLogoutTime() == null && finalDate.equals(todayByLoginTime)) {
+                            return (int)Duration.between(a.getLoginTime(), nowIST).toMinutes();
+                        }
+                        return 0;
+                    }).sum();
+                    if (workedMinutes < 0) {
+                        workedMinutes = 0;
+                    }
+                    double workedHours = (double)workedMinutes / 60.0;
+                    boolean sessionClosed = dayRecords.stream().allMatch(a -> a.getLogoutTime() != null);
+                    LocalTime officeEnd = LocalTime.of(18, 30);
+                    double overtimeHours = 0.0;
+                    if (sessionClosed && lastLogout != null && lastLogout.toLocalTime().isAfter(officeEnd)) {
+                        overtimeHours = (double)Duration.between(officeEnd, lastLogout.toLocalTime()).toMinutes() / 60.0;
+                    }
+                    String status = (loginTime = firstLogin.toLocalTime()).isAfter(LocalTime.of(11, 30)) ? "HALF-DAY" : (loginTime.isAfter(LocalTime.of(9, 45)) ? "LATE" : "ON-TIME");
+                    dto.setLoginTime(firstLogin);
+                    dto.setLogoutTime(lastLogout);
+                    System.out.println("[REPORT] date=" + String.valueOf(date) + " firstLogin=" + String.valueOf(firstLogin) + " lastLogout=" + String.valueOf(lastLogout) + " records=" + dayRecords.size());
+                    dto.setStatus(dayRecords.get(0).getStatus() != null ? dayRecords.get(0).getStatus() : status);
+                    dto.setWorkHours((double)Math.round(workedHours * 100.0) / 100.0);
+                    dto.setOvertime((double)Math.round(overtimeHours * 100.0) / 100.0);
+                    dto.setWorkedTime(workedMinutes / 60 + " hrs " + workedMinutes % 60 + " min");
+                    totalWorkHours += workedHours;
+                    totalOvertime += overtimeHours;
+                    totalWorkedMinutes += (long)workedMinutes;
+                    ++presentDays;
+                } else if (leaveDateTypeMap.containsKey(date)) {
+                    String leavePayment;
+                    String[] leaveInfo = ((String)leaveDateTypeMap.get(date)).split("\\|");
+                    String leaveType = leaveInfo[0];
+                    String string = leavePayment = leaveInfo.length > 1 ? leaveInfo[1] : "";
+                    if ("PAID".equalsIgnoreCase(leavePayment) && paidLeaveUsedThisMonth < 1) {
+                        dto.setStatus("Leave (Paid)");
+                    } else if ("SICK".equalsIgnoreCase(leaveType) && sickLeaveUsedThisYear < 7) {
+                        dto.setStatus("Leave (Sick)");
+                    } else {
+                        dto.setStatus("Leave (Unpaid)");
+                    }
+                    dto.setWorkHours(9.0);
+                    dto.setWorkedTime("9 hrs 0 min");
+                    ++leaveDays;
+                } else {
+                    dto.setStatus("Absent");
+                    dto.setWorkHours(0.0);
+                    dto.setOvertime(0.0);
+                    dto.setWorkedTime("0 hrs 0 min");
+                    ++absentDays;
+                }
+                dailyList.add(dto);
+            }
+            date = date.plusDays(1L);
+        }
+        String role = user.getRoles() != null && !user.getRoles().isEmpty() ? String.valueOf(user.getRoles().iterator().next()) : "N/A";
+        String totalWorkedTimeFormatted = totalWorkedMinutes / 60L + " hrs " + totalWorkedMinutes % 60L + " min";
+        return new UserMonthlyReportDTO(user.getId(), user.getFirstname(), user.getDesignation(), role, month, year, dailyList, totalWorkingDays, totalWorkHours, totalWorkedMinutes, totalWorkedTimeFormatted, totalOvertime, presentDays, absentDays, leaveDays);
+    }
+
+    public YearlySummaryDTO getYearlyAttendanceReport(Long userId, int year) {
+        Users user = (Users)this.userRepo.findById(userId).orElseThrow();
+        List<Attendance> records = this.attendanceRepository.findYearlyAttendance(userId, year);
+        Map<Integer, List<Attendance>> grouped = records.stream().collect(Collectors.groupingBy(a -> a.getLoginTime().getMonthValue()));
+        ArrayList<MonthSummaryDTO> monthlySummaries = new ArrayList<MonthSummaryDTO>();
+        for (int month = 1; month <= 12; ++month) {
+            List monthRecords = grouped.getOrDefault(month, Collections.emptyList());
+            int present = 0;
+            int absent = 0;
+            double workHours = 0.0;
+            for (Attendance a2 : monthRecords) {
+                if ("Absent".equalsIgnoreCase(a2.getStatus())) {
+                    ++absent;
+                } else {
+                    ++present;
+                }
+                workHours += a2.getLogoutTime() != null ? (double)ChronoUnit.HOURS.between(a2.getLoginTime(), a2.getLogoutTime()) : 0.0;
+            }
+            String monthName = Month.of(month).getDisplayName(TextStyle.FULL, Locale.ENGLISH);
+            monthlySummaries.add(new MonthSummaryDTO(monthName, present, absent, workHours));
+        }
+        return new YearlySummaryDTO(user.getId(), user.getFirstname(), user.getDesignation(), user.getRoles().stream().map(Role::getName).collect(Collectors.toSet()), year, monthlySummaries);
+    }
+
+    public Long getTodayLoginCount() {
+        LocalDate today = LocalDate.now();
+        return this.attendanceRepository.countLoggedInUsersByDate(today);
+    }
+
+    private String formatWorkedTime(Object workedMinutesObj) {
+        if (workedMinutesObj == null) {
+            return "-";
+        }
+        int workedMinutes = ((Number)workedMinutesObj).intValue();
+        int hours = workedMinutes / 60;
+        int minutes = workedMinutes % 60;
+        return String.format("%d hrs %d min", hours, minutes);
+    }
+
+    public List<AttendanceOverviewDTO> getAttendanceByDate(LocalDate dateParam) {
+        List<Object[]> rawList = this.attendanceRepository.findAttendanceRawByDate(dateParam);
+        ArrayList<AttendanceOverviewDTO> result = new ArrayList<AttendanceOverviewDTO>();
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+        for (Object[] row : rawList) {
+            LocalDate date = row[4] instanceof LocalDate ? (LocalDate)row[4] : ((Date)row[4]).toLocalDate();
+            LocalDateTime loginTime = (LocalDateTime)row[5];
+            LocalDateTime logoutTime = row[6] != null ? (LocalDateTime)row[6] : null;
+            String loginTimeStr = loginTime != null ? loginTime.format(formatter) : "-";
+            String logoutTimeStr = logoutTime != null ? logoutTime.format(formatter) : "-";
+            Integer workedMinutes = row[7] != null ? ((Number)row[7]).intValue() : 0;
+            String workedTime = workedMinutes > 0 ? workedMinutes / 60 + " hrs " + workedMinutes % 60 + " min" : "-";
+            AttendanceOverviewDTO dto = new AttendanceOverviewDTO(((Number)row[0]).longValue(), (String)row[1], (String)row[2], (String)row[3], date, loginTimeStr, logoutTimeStr, workedTime, (String)row[8]);
+            result.add(dto);
+        }
+        return result;
+    }
+
+    private String formatWorkedTime(Double hours) {
+        if (hours == null) {
+            return "-";
+        }
+        int totalMinutes = (int)Math.round(hours * 60.0);
+        int hrs = totalMinutes / 60;
+        int min = totalMinutes % 60;
+        if (hrs == 0 && min == 0) {
+            return "-";
+        }
+        if (hrs == 0) {
+            return min + " min";
+        }
+        if (min == 0) {
+            return hrs + " hrs";
+        }
+        return hrs + " hrs " + min + " min";
+    }
+
+    public List<MonthlyAttendanceDTO> getMonthlySummaryByMonthAndYear(int month, int year) {
+        List<Object[]> results = this.attendanceRepository.getAttendanceSummaryByMonthAndYear(month, year);
+        ArrayList<MonthlyAttendanceDTO> summaryList = new ArrayList<MonthlyAttendanceDTO>();
+        for (Object[] row : results) {
+            Long userId = ((Number)row[0]).longValue();
+            String userName = (String)row[1];
+            String role = (String)row[2];
+            String designation = (String)row[3];
+            int totalDays = ((Number)row[4]).intValue();
+            int presentDays = ((Number)row[5]).intValue();
+            int halfDays = ((Number)row[6]).intValue();
+            int lateDays = ((Number)row[7]).intValue();
+            double totalWorkHours = row[8] != null ? ((Number)row[8]).doubleValue() : 0.0;
+            int absentDays = totalDays - (presentDays + halfDays + lateDays);
+            MonthlyAttendanceDTO dto = new MonthlyAttendanceDTO();
+            dto.setUserId(userId);
+            dto.setUserName(userName);
+            dto.setRole(role);
+            dto.setDesignation(designation);
+            dto.setYear(year);
+            dto.setMonth(month);
+            dto.setTotalDays(totalDays);
+            dto.setPresentDays(presentDays);
+            dto.setHalfDays(halfDays);
+            dto.setLateDays(lateDays);
+            dto.setAbsentDays(absentDays);
+            dto.setTotalWorkHours(totalWorkHours);
+            summaryList.add(dto);
+        }
+        return summaryList;
+    }
+
+    public List<AttendanceDTO> getAttendanceByUserAndMonth(Long userId, String monthYear) {
+        YearMonth ym = YearMonth.parse(monthYear);
+        LocalDate startDate = ym.atDay(1);
+        LocalDate endDate = ym.atEndOfMonth();
+        List<Attendance> rawRecords = this.attendanceRepository.findByUserIdAndLoginTimeBetween(userId, startDate, endDate);
+        Map attendanceMap = rawRecords.stream().collect(Collectors.toMap(Attendance::getDate, Function.identity()));
+        ArrayList<AttendanceDTO> result = new ArrayList<AttendanceDTO>();
+        LocalDate date = startDate;
+        while (!date.isAfter(endDate)) {
+            AttendanceDTO dto = new AttendanceDTO();
+            dto.setDate(date);
+            if (attendanceMap.containsKey(date)) {
+                Attendance a = (Attendance)attendanceMap.get(date);
+                dto.setLoginTime(LocalTime.from(a.getLoginTime()));
+                dto.setLogoutTime(LocalTime.from(a.getLogoutTime()));
+                dto.setWorkingHours(this.calculateHours(a.getLoginTime(), a.getLogoutTime()));
+                dto.setStatus("Present");
+                dto.setNotes("");
+            } else {
+                dto.setStatus("Absent");
+                dto.setWorkingHours("00:00");
+            }
+            result.add(dto);
+            date = date.plusDays(1L);
+        }
+        return result;
+    }
+
+    private String calculateHours(LocalDateTime in, LocalDateTime out) {
+        if (in == null || out == null) {
+            return "00:00";
+        }
+        Duration duration = Duration.between(in, out);
+        long hours = duration.toHours();
+        long minutes = duration.toMinutesPart();
+        return String.format("%02d:%02d", hours, minutes);
+    }
+
+    public List<WeeklyAttendanceDto> getWeeklyAttendanceWithDate() {
+        List<Object[]> rawData = this.attendanceRepository.getWeeklyAttendanceWithDate();
+        ArrayList<WeeklyAttendanceDto> response = new ArrayList<WeeklyAttendanceDto>();
+        for (Object[] row : rawData) {
+            java.util.Date utilDate = (java.util.Date)row[0];
+            LocalDate date = new Date(utilDate.getTime()).toLocalDate();
+            String day = (String)row[1];
+            int intern = ((BigDecimal)row[2]).intValue();
+            int employee = ((BigDecimal)row[3]).intValue();
+            response.add(new WeeklyAttendanceDto(day, date, intern, employee));
+        }
+        return response;
+    }
+
+    public List<MonthlyAttendanceAndLeaveDTO> getMonthlySummary() {
+        String key;
+        Integer count;
+        Integer year;
+        Integer month;
+        HashMap<String, Integer> presentMap = new HashMap<String, Integer>();
+        HashMap<String, Integer> leaveMap = new HashMap<String, Integer>();
+        List<Object[]> presentRows = this.attendanceRepository.findMonthlyPresentCounts();
+        List<Object[]> leaveRows = this.leaveRequestRepository.findMonthlyApprovedLeaveCounts();
+        for (Object[] row : presentRows) {
+            month = row[0] != null ? Integer.valueOf(((Number)row[0]).intValue()) : null;
+            year = row[1] != null ? Integer.valueOf(((Number)row[1]).intValue()) : null;
+            count = row[2] != null ? ((Number)row[2]).intValue() : 0;
+            if (month == null || year == null || month < 1 || month > 12) continue;
+            key = String.format("%04d-%02d", year, month);
+            presentMap.put(key, count);
+        }
+        for (Object[] row : leaveRows) {
+            month = row[0] != null ? Integer.valueOf(((Number)row[0]).intValue()) : null;
+            year = row[1] != null ? Integer.valueOf(((Number)row[1]).intValue()) : null;
+            count = row[2] != null ? ((Number)row[2]).intValue() : 0;
+            if (month == null || year == null || month < 1 || month > 12) continue;
+            key = String.format("%04d-%02d", year, month);
+            leaveMap.put(key, count);
+        }
+        HashSet allKeys = new HashSet();
+        allKeys.addAll(presentMap.keySet());
+        allKeys.addAll(leaveMap.keySet());
+        ArrayList<MonthlyAttendanceAndLeaveDTO> result = new ArrayList<MonthlyAttendanceAndLeaveDTO>();
+        for (String key2 : allKeys) {
+            int year2 = Integer.parseInt(key2.substring(0, 4));
+            int month2 = Integer.parseInt(key2.substring(5, 7));
+            String monthName = Month.of(month2).getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
+            String label = monthName + " " + year2;
+            int present = presentMap.getOrDefault(key2, 0);
+            int leave = leaveMap.getOrDefault(key2, 0);
+            result.add(new MonthlyAttendanceAndLeaveDTO(label, present, leave, key2, year2));
+        }
+        result.sort(Comparator.comparing(MonthlyAttendanceAndLeaveDTO::getKey));
+        return result;
+    }
+}
+
+// ===== com/sarg/CRM/Service/BulkMonthlyAttendancePdfService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.AttendanceDTO;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Service.AttendancesServices;
+import com.sarg.CRM.Service.MonthlyAttendancePdfGenerator;
+import com.sarg.CRM.Service.UsersService;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class BulkMonthlyAttendancePdfService {
+    @Autowired
+    private UsersService userService;
+    @Autowired
+    private AttendancesServices attendanceService;
+    @Autowired
+    private MonthlyAttendancePdfGenerator pdfGenerator;
+
+    public void generateAllAttendancePdfs(String yearMonth) {
+        List<Users> allUsers = this.userService.getAllUser();
+        for (Users user : allUsers) {
+            List<AttendanceDTO> list = this.attendanceService.getAttendanceByUserAndMonth(user.getId(), yearMonth);
+        }
+    }
+
+    private void savePdfToDisk(ByteArrayInputStream pdfStream, String empCode, String yearMonth) {
+        try {
+            File folder = new File("attendance-reports/" + yearMonth);
+            if (!folder.exists()) {
+                folder.mkdirs();
+            }
+            File pdfFile = new File(folder, empCode + "-Attendance-" + yearMonth + ".pdf");
+            try (FileOutputStream fos = new FileOutputStream(pdfFile);){
+                int len;
+                byte[] buffer = new byte[1024];
+                while ((len = pdfStream.read(buffer)) != -1) {
+                    fos.write(buffer, 0, len);
+                }
+            }
+        }
+        catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/CalendarService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.CalendarEvent;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.CalendarEventRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CalendarService {
+    @Autowired
+    private CalendarEventRepository calendarEventRepository;
+    @Autowired
+    private UserRepo userRepo;
+
+    public void generateYearlyCalendar(int year) {
+        LocalDate start = LocalDate.of(year, 1, 1);
+        LocalDate end = LocalDate.of(year, 12, 31);
+        ArrayList<CalendarEvent> events = new ArrayList<CalendarEvent>();
+        LocalDate date = start;
+        while (!date.isAfter(end)) {
+            CalendarEvent event = null;
+            if (date.getDayOfWeek() == DayOfWeek.SATURDAY) {
+                event = new CalendarEvent("Working Saturday", date, false, "WORKDAY");
+            }
+            if (date.equals(LocalDate.of(year, 1, 26))) {
+                events.add(new CalendarEvent("Republic Day", date, true, "HOLIDAY"));
+            } else if (date.equals(LocalDate.of(year, 8, 15))) {
+                events.add(new CalendarEvent("Independence Day", date, true, "HOLIDAY"));
+            } else if (date.equals(LocalDate.of(year, 9, 14))) {
+                events.add(new CalendarEvent("Ganesh Chaturthi", date, true, "HOLIDAY"));
+            } else if (date.equals(LocalDate.of(year, 10, 2))) {
+                events.add(new CalendarEvent("Mahatma Gandhi Jayanti", date, true, "HOLIDAY"));
+            } else if (date.equals(LocalDate.of(year, 10, 20))) {
+                events.add(new CalendarEvent("Dussehra", date, true, "HOLIDAY"));
+            } else if (date.equals(LocalDate.of(year, 11, 8))) {
+                events.add(new CalendarEvent("Diwali Amavasya (Laxmi Pujan)", date, true, "HOLIDAY"));
+            } else if (date.equals(LocalDate.of(year, 11, 10))) {
+                events.add(new CalendarEvent("Diwali (Bali Pratipada)", date, true, "HOLIDAY"));
+            } else if (date.equals(LocalDate.of(year, 12, 25))) {
+                events.add(new CalendarEvent("Christmas Day", date, true, "HOLIDAY"));
+            }
+            if (event != null) {
+                events.add(event);
+            }
+            date = date.plusDays(1L);
+        }
+        List employees = this.userRepo.findAll();
+        for (Users emp : employees) {
+            if (emp.getBirthDate() == null) continue;
+            LocalDate birthdayThisYear = emp.getBirthDate().withYear(year);
+            events.add(new CalendarEvent(emp.getFirstname() + "'s Birthday", birthdayThisYear, false, "BIRTHDAY"));
+        }
+        this.calendarEventRepository.saveAll(events);
+    }
+
+    public List<CalendarEvent> getAllBirthdays() {
+        return this.calendarEventRepository.findByType("BIRTHDAY");
+    }
+
+    public List<CalendarEvent> getBirthdaysByDate(LocalDate date) {
+        return this.calendarEventRepository.findByDateAndType(date, "BIRTHDAY");
+    }
+}
+
+// ===== com/sarg/CRM/Service/EventService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.CalendarEvent;
+import com.sarg.CRM.Entity.Event;
+import com.sarg.CRM.Repository.CalendarEventRepository;
+import com.sarg.CRM.Repository.EventRepository;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class EventService {
+    @Autowired
+    private EventRepository eventRepository;
+    @Autowired
+    private CalendarEventRepository calendarEventRepository;
+
+    public Event createEvent(Event event) {
+        Event savedEvent = (Event)this.eventRepository.save(event);
+        CalendarEvent calEvent = new CalendarEvent();
+        calEvent.setTitle(event.getEventName());
+        calEvent.setDate(event.getEventDate());
+        calEvent.setEventType("Event");
+        calEvent.setHoliday(false);
+        this.calendarEventRepository.save(calEvent);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime eventTime = LocalDateTime.of(event.getEventDate(), event.getEventTime());
+        Duration duration = Duration.between(now, eventTime);
+        String timeLeft = duration.isNegative() ? "Event already started" : duration.toMinutes() + " minutes left";
+        System.out.println("\ud83d\udd14 Notification: New Event - " + event.getEventName() + " | Time Left: " + timeLeft);
+        return savedEvent;
+    }
+
+    public List<Event> getAllEvents() {
+        return this.eventRepository.findAll();
+    }
+
+    public Optional<Event> getEventById(Long id) {
+        return this.eventRepository.findById(id);
+    }
+
+    public Event updateEvent(Long id, Event updatedEvent) {
+        Event event = (Event)this.eventRepository.findById(id).orElseThrow(() -> new RuntimeException("Event not found"));
+        event.setEventName(updatedEvent.getEventName());
+        event.setEventDate(updatedEvent.getEventDate());
+        event.setEventTime(updatedEvent.getEventTime());
+        event.setEventBudget(updatedEvent.getEventBudget());
+        event.setEventDescription(updatedEvent.getEventDescription());
+        event.setVenue(updatedEvent.getVenue());
+        return (Event)this.eventRepository.save(event);
+    }
+
+    public void deleteEvent(Long id) {
+        this.eventRepository.deleteById(id);
+    }
+
+    public List<Map<String, String>> getAllEventNotificationsWithTimeLeft() {
+        List events = this.eventRepository.findAll();
+        ArrayList<Map<String, String>> result = new ArrayList<Map<String, String>>();
+        LocalDateTime now = LocalDateTime.now();
+        for (Event e : events) {
+            Object timeLeft;
+            if (e.isSeen()) continue;
+            LocalDateTime eventDateTime = LocalDateTime.of(e.getEventDate(), e.getEventTime());
+            Duration duration = Duration.between(now, eventDateTime);
+            if (duration.isNegative()) {
+                timeLeft = "Ongoing";
+            } else {
+                long days = duration.toDays();
+                long minutes = duration.toMinutes();
+                if (days > 0L) {
+                    timeLeft = days + " day" + (days > 1L ? "s" : "");
+                } else if (minutes < 60L) {
+                    timeLeft = minutes + " min";
+                } else {
+                    long hours = minutes / 60L;
+                    long remMin = minutes % 60L;
+                    timeLeft = hours + " hrs " + remMin + " min";
+                }
+            }
+            HashMap<String, Object> map = new HashMap<String, Object>();
+            map.put("eventName", e.getEventName());
+            map.put("eventDate", e.getEventDate().toString());
+            DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("hh:mm a");
+            map.put("eventTime", e.getEventTime().format(timeFormatter));
+            map.put("timeLeft", timeLeft);
+            result.add(map);
+        }
+        return result;
+    }
+
+    public Event addEvent(Event event) {
+        Event savedEvent = (Event)this.eventRepository.save(event);
+        CalendarEvent calendarEvent = new CalendarEvent();
+        calendarEvent.setTitle(event.getEventName());
+        calendarEvent.setDate(event.getEventDate());
+        calendarEvent.setHoliday(false);
+        calendarEvent.setEventType("WORKDAY");
+        calendarEvent.setType("EVENT");
+        this.calendarEventRepository.save(calendarEvent);
+        return savedEvent;
+    }
+
+    public List<Event> getEventsByDate(LocalDate date) {
+        return this.eventRepository.findByEventDate(date);
+    }
+}
+
+// ===== com/sarg/CRM/Service/MonthlyAttendancePdfGenerator.java =====
+package com.sarg.CRM.Service;
+
+import com.itextpdf.io.image.ImageData;
+import com.itextpdf.io.image.ImageDataFactory;
+import com.itextpdf.kernel.colors.Color;
+import com.itextpdf.kernel.colors.DeviceRgb;
+import com.itextpdf.kernel.events.IEventHandler;
+import com.itextpdf.kernel.font.PdfFont;
+import com.itextpdf.kernel.font.PdfFontFactory;
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.layout.Document;
+import com.itextpdf.layout.borders.Border;
+import com.itextpdf.layout.borders.SolidBorder;
+import com.itextpdf.layout.element.Cell;
+import com.itextpdf.layout.element.IBlockElement;
+import com.itextpdf.layout.element.Image;
+import com.itextpdf.layout.element.Paragraph;
+import com.itextpdf.layout.element.Table;
+import com.itextpdf.layout.properties.HorizontalAlignment;
+import com.itextpdf.layout.properties.TextAlignment;
+import com.itextpdf.layout.properties.UnitValue;
+import com.itextpdf.layout.properties.VerticalAlignment;
+import com.sarg.CRM.DTO.MonthlyAttendanceDTO;
+import com.sarg.CRM.Utility.WatermarkImageEventHandler;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.time.Month;
+import java.util.List;
+import org.springframework.stereotype.Component;
+
+@Component
+public class MonthlyAttendancePdfGenerator {
+    private static final DeviceRgb HEADER_BG = new DeviceRgb(230, 230, 250);
+    private static final DeviceRgb BORDER_COLOR = new DeviceRgb(100, 100, 100);
+
+    public static ByteArrayOutputStream generateReport(List<MonthlyAttendanceDTO> summaryList, int month, int year) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            PdfWriter writer = new PdfWriter((OutputStream)out);
+            PdfDocument pdfDoc = new PdfDocument(writer);
+            Document document = new Document(pdfDoc);
+            document.setMargins(20.0f, 20.0f, 20.0f, 20.0f);
+            PdfFont regular = PdfFontFactory.createFont((String)"Helvetica");
+            PdfFont bold = PdfFontFactory.createFont((String)"Helvetica-Bold");
+            try (InputStream watermarkStream = MonthlyAttendancePdfGenerator.class.getResourceAsStream("/static/Images/watermark.png");){
+                if (watermarkStream != null) {
+                    ImageData watermarkData = ImageDataFactory.create((byte[])watermarkStream.readAllBytes());
+                    pdfDoc.addEventHandler("EndPdfPage", (IEventHandler)new WatermarkImageEventHandler(watermarkData));
+                }
+            }
+            document.add((IBlockElement)MonthlyAttendancePdfGenerator.createHeaderSection(bold, regular, month, year));
+            Table dataTable = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 2.0f, 2.0f, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f})).useAllAvailableWidth();
+            String[] headers = new String[]{"ID", "Name", "Email", "Designation", "Total", "Present", "Half", "Late", "Absent", "Hours"};
+            for (String header : headers) {
+                dataTable.addHeaderCell((Cell)((Cell)((Cell)new Cell().add((IBlockElement)((Paragraph)new Paragraph(header).setFont(bold)).setFontSize(10.0f)).setBackgroundColor((Color)HEADER_BG)).setBorder((Border)new SolidBorder((Color)BORDER_COLOR, 1.0f))).setTextAlignment(TextAlignment.CENTER));
+            }
+            for (MonthlyAttendanceDTO dto : summaryList) {
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(String.valueOf(dto.getUserId()), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(dto.getUserName(), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(dto.getRole(), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(dto.getDesignation(), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(String.valueOf(dto.getTotalDays()), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(String.valueOf(dto.getPresentDays()), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(String.valueOf(dto.getHalfDays()), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(String.valueOf(dto.getLateDays()), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(String.valueOf(dto.getAbsentDays()), regular));
+                dataTable.addCell(MonthlyAttendancePdfGenerator.createCell(String.format("%.2f", dto.getTotalWorkHours()), regular));
+            }
+            Table container = (Table)((Table)new Table(UnitValue.createPercentArray((float[])new float[]{1.0f})).useAllAvailableWidth().setBorder((Border)new SolidBorder((Color)BORDER_COLOR, 1.0f))).setMarginTop(10.0f);
+            container.addCell((Cell)new Cell().add((IBlockElement)dataTable).setBorder(Border.NO_BORDER));
+            document.add((IBlockElement)container);
+            document.add((IBlockElement)MonthlyAttendancePdfGenerator.createFooterSection(regular));
+            document.close();
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+        return out;
+    }
+
+    private static Cell createHeaderSection(PdfFont bold, PdfFont regular, int month, int year) {
+        Table headerTable = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 3.0f})).useAllAvailableWidth();
+        Cell logoCell = new Cell();
+        try {
+            InputStream logoStream = MonthlyAttendancePdfGenerator.class.getResourceAsStream("/static/Images/logo.png");
+            if (logoStream != null) {
+                ImageData imageData = ImageDataFactory.create((byte[])logoStream.readAllBytes());
+                Image logo = (Image)new Image(imageData).scaleToFit(200.0f, 200.0f).setHorizontalAlignment(HorizontalAlignment.CENTER);
+                logoCell.add(logo);
+                logoStream.close();
+            }
+        }
+        catch (Exception e) {
+            logoCell.add((IBlockElement)((Paragraph)((Paragraph)new Paragraph("LOGO").setFont(bold)).setFontSize(12.0f)).setTextAlignment(TextAlignment.CENTER));
+        }
+        ((Cell)logoCell.setBorder(Border.NO_BORDER)).setVerticalAlignment(VerticalAlignment.MIDDLE);
+        Cell companyInfoCell = new Cell();
+        Paragraph companyName = (Paragraph)((Paragraph)((Paragraph)((Paragraph)new Paragraph("Sarg Softech Pvt. Ltd").setFont(bold)).setFontSize(18.0f)).setTextAlignment(TextAlignment.CENTER)).setMarginBottom(5.0f);
+        Paragraph companyAddress = (Paragraph)((Paragraph)((Paragraph)((Paragraph)new Paragraph("Shreya Hub, Office No 13, 3rd floor, Pari Chowk, Mokarwadi,\nNear CNG Gas Station, Narhe Pune 411041.").setFont(regular)).setFontSize(11.0f)).setTextAlignment(TextAlignment.CENTER)).setMarginBottom(10.0f);
+        Paragraph reportTitle = (Paragraph)((Paragraph)((Paragraph)new Paragraph("Attendance Report - " + Month.of(month).name() + " " + year).setFont(bold)).setFontSize(14.0f)).setTextAlignment(TextAlignment.CENTER);
+        ((Cell)companyInfoCell.add((IBlockElement)companyName).add((IBlockElement)companyAddress).add((IBlockElement)reportTitle).setBorder(Border.NO_BORDER)).setVerticalAlignment(VerticalAlignment.MIDDLE);
+        headerTable.addCell(logoCell);
+        headerTable.addCell(companyInfoCell);
+        return (Cell)((Cell)new Cell().add((IBlockElement)headerTable).setBorder(Border.NO_BORDER)).setPaddingBottom(15.0f);
+    }
+
+    private static Cell createFooterSection(PdfFont regular) {
+        Paragraph footer = (Paragraph)((Paragraph)((Paragraph)new Paragraph("This is a system-generated attendance report. No signature is required.").setFont(regular)).setFontSize(10.0f)).setTextAlignment(TextAlignment.CENTER);
+        return (Cell)((Cell)((Cell)new Cell().add((IBlockElement)footer).setBorder((Border)new SolidBorder((Color)BORDER_COLOR, 1.0f))).setPadding(10.0f)).setMarginTop(15.0f);
+    }
+
+    private static Cell createCell(String content, PdfFont font) {
+        return (Cell)((Cell)new Cell().add((IBlockElement)((Paragraph)new Paragraph(content).setFont(font)).setFontSize(9.0f)).setBorder((Border)new SolidBorder((Color)BORDER_COLOR, 1.0f))).setTextAlignment(TextAlignment.CENTER);
+    }
+}
+
+// ===== com/sarg/CRM/Utility/WatermarkImageEventHandler.java =====
+package com.sarg.CRM.Utility;
+
+import com.itextpdf.io.image.ImageData;
+import com.itextpdf.kernel.events.Event;
+import com.itextpdf.kernel.events.IEventHandler;
+import com.itextpdf.kernel.events.PdfDocumentEvent;
+import com.itextpdf.kernel.geom.Rectangle;
+import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
+import com.itextpdf.layout.Canvas;
+import com.itextpdf.layout.element.Image;
+
+public class WatermarkImageEventHandler
+implements IEventHandler {
+    private final ImageData imageData;
+
+    public WatermarkImageEventHandler(ImageData imageData) {
+        this.imageData = imageData;
+    }
+
+    public void handleEvent(Event event) {
+        PdfDocumentEvent docEvent = (PdfDocumentEvent)event;
+        PdfPage page = docEvent.getPage();
+        Rectangle pageSize = page.getPageSize();
+        PdfCanvas pdfCanvas = new PdfCanvas(page.newContentStreamBefore(), page.getResources(), docEvent.getDocument());
+        Image watermarkImage = new Image(this.imageData);
+        watermarkImage.scaleToFit(250.0f, 250.0f);
+        watermarkImage.setOpacity(Float.valueOf(0.2f));
+        float x = (pageSize.getWidth() - watermarkImage.getImageScaledWidth()) / 2.0f;
+        float y = (pageSize.getHeight() - watermarkImage.getImageScaledHeight()) / 2.0f;
+        watermarkImage.setFixedPosition(x, y);
+        Canvas canvas = new Canvas(pdfCanvas, pageSize);
+        canvas.add(watermarkImage);
+        canvas.close();
+    }
+}

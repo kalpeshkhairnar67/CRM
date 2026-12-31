@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: sargcrm
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+server:
+  port: ${SERVER_PORT:8080}
+app:
+  upload-dir: ${UPLOAD_DIR:./uploads}
+  jwt:
+    secret: ${JWT_SECRET}
+    access-token-minutes: ${JWT_ACCESS_TOKEN_MINUTES:15}
+  setup-token: ${SETUP_TOKEN}
+  cors-origins: ${CORS_ORIGINS:http://localhost:5173}
+  auth:
+    refresh-token-days: ${REFRESH_TOKEN_DAYS:30}
+    refresh-cookie-secure: ${REFRESH_COOKIE_SECURE:true}
+    login-attempt-limit: ${LOGIN_ATTEMPT_LIMIT:10}
+    login-window-minutes: ${LOGIN_WINDOW_MINUTES:15}

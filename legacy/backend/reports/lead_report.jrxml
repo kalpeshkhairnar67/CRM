@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE jasperReport PUBLIC "-//JasperReports//DTD Report Design//EN"
+        "http://jasperreports.sourceforge.net/dtds/jasperreport.dtd">
+
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              name="LeadDetailReport"
+              pageWidth="595" pageHeight="842"
+              columnWidth="555"
+              leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20"
+              uuid="b1f6e8aa-3f91-41d1-81c3-f5f2c71df123">
+
+    <!-- Parameters -->
+    <parameter name="CompanyLogo" class="java.lang.String"/>
+
+    <!-- Fields -->
+    <field name="id" class="java.lang.Long"/>
+    <field name="businessOwnerName" class="java.lang.String"/>
+    <field name="businessName" class="java.lang.String"/>
+    <field name="registrationType" class="java.lang.String"/>
+    <field name="email" class="java.lang.String"/>
+    <field name="phone" class="java.lang.String"/>
+    <field name="whatsappNumber" class="java.lang.String"/>
+    <field name="companyAddress" class="java.lang.String"/>
+    <field name="registrationNumber" class="java.lang.String"/>
+    <field name="scaleOfBusiness" class="java.lang.String"/>
+    <field name="servicesProvidedByEntity" class="java.lang.String"/>
+    <field name="servicesRequested" class="java.lang.String"/>
+    <field name="leadStatus" class="java.lang.String"/>
+    <field name="declarationAccepted" class="java.lang.Boolean"/>
+    <field name="createdAt" class="java.time.LocalDateTime"/>
+
+    <!-- Title -->
+    <title>
+        <band height="120">
+            <!-- Logo -->
+            <image>
+                <reportElement x="0" y="0" width="150" height="80"/>
+                <imageExpression><![CDATA[new java.io.File($P{CompanyLogo}).exists() ? $P{CompanyLogo} : null]]></imageExpression>
+            </image>
+
+
+            <!-- Address -->
+            <staticText>
+                <reportElement x="110" y="0" width="445" height="50"/>
+                <textElement textAlignment="Right">
+                    <font size="13"/>
+                </textElement>
+                <text><![CDATA[Sargsoftech Pvt. Ltd.
+Shreya Hub, Office no 13, Pari Chowk, Mokanwadi,
+Narhe, Pune, Maharashtra 411041]]></text>
+            </staticText>
+
+            <!-- Title -->
+            <staticText>
+                <reportElement x="0" y="70" width="555" height="30"/>
+                <textElement textAlignment="Center">
+                    <font size="16" isBold="true"/>
+                </textElement>
+                <text><![CDATA[Lead Detail Report]]></text>
+            </staticText>
+        </band>
+    </title>
+
+    <!-- Detail Section -->
+    <detail>
+        <band height="620">
+            <frame>
+                <reportElement x="0" y="0" width="555" height="600" backcolor="#F9F9F9" mode="Opaque"/>
+
+                <staticText>
+                    <reportElement x="0" y="0" width="555" height="20" backcolor="#DDEEFF" mode="Opaque"/>
+                    <textElement textAlignment="Center">
+                        <font size="12" isBold="true"/>
+                    </textElement>
+                    <text><![CDATA[Lead Information]]></text>
+                </staticText>
+
+                <!-- Rows -->
+                <!-- Field Labels and Values -->
+                <!-- Repeatable Block Pattern -->
+                <staticText><reportElement x="0" y="30" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Lead ID]]></text></staticText>
+                <textField><reportElement x="190" y="30" width="360" height="20"/><textFieldExpression><![CDATA[$F{id}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="50" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Business Owner]]></text></staticText>
+                <textField><reportElement x="190" y="50" width="360" height="20"/><textFieldExpression><![CDATA[$F{businessOwnerName}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="70" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Business Name]]></text></staticText>
+                <textField><reportElement x="190" y="70" width="360" height="20"/><textFieldExpression><![CDATA[$F{businessName}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="90" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Registration Type]]></text></staticText>
+                <textField><reportElement x="190" y="90" width="360" height="20"/><textFieldExpression><![CDATA[$F{registrationType}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="110" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Email]]></text></staticText>
+                <textField><reportElement x="190" y="110" width="360" height="20"/><textFieldExpression><![CDATA[$F{email}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="130" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Phone]]></text></staticText>
+                <textField><reportElement x="190" y="130" width="360" height="20"/><textFieldExpression><![CDATA[$F{phone}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="150" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[WhatsApp]]></text></staticText>
+                <textField><reportElement x="190" y="150" width="360" height="20"/><textFieldExpression><![CDATA[$F{whatsappNumber}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="170" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Address]]></text></staticText>
+                <textField><reportElement x="190" y="170" width="360" height="20"/><textFieldExpression><![CDATA[$F{companyAddress}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="190" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[GST Number]]></text></staticText>
+                <textField><reportElement x="190" y="190" width="360" height="20"/><textFieldExpression><![CDATA[$F{registrationNumber}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="210" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Scale of Business]]></text></staticText>
+                <textField><reportElement x="190" y="210" width="360" height="20"/><textFieldExpression><![CDATA[$F{scaleOfBusiness}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="230" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Services Provided]]></text></staticText>
+                <textField><reportElement x="190" y="230" width="360" height="20"/><textFieldExpression><![CDATA[$F{servicesProvidedByEntity}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="250" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Services Requested]]></text></staticText>
+                <textField><reportElement x="190" y="250" width="360" height="20"/><textFieldExpression><![CDATA[$F{servicesRequested}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="270" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Lead Status]]></text></staticText>
+                <textField><reportElement x="190" y="270" width="360" height="20"/><textFieldExpression><![CDATA[$F{leadStatus}]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="290" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Declaration Accepted]]></text></staticText>
+                <textField><reportElement x="190" y="290" width="360" height="20"/><textFieldExpression><![CDATA[$F{declarationAccepted} ? "Yes" : "No"]]></textFieldExpression></textField>
+
+                <staticText><reportElement x="0" y="310" width="180" height="20"/><textElement><font isBold="true"/></textElement><text><![CDATA[Created At]]></text></staticText>
+                <textField pattern="dd-MM-yyyy HH:mm">
+                    <reportElement x="190" y="310" width="360" height="20"/>
+                    <textFieldExpression><![CDATA[$F{createdAt}]]></textFieldExpression>
+                </textField>
+            </frame>
+        </band>
+    </detail>
+
+    <!-- Footer -->
+    <pageFooter>
+        <band height="20">
+            <textField>
+                <reportElement x="455" y="0" width="100" height="20"/>
+                <textElement textAlignment="Right"/>
+                <textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER}]]></textFieldExpression>
+            </textField>
+        </band>
+    </pageFooter>
+
+</jasperReport>

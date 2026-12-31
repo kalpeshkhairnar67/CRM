@@ -1,0 +1,4152 @@
+// ===== com/sarg/CRM/Controller/DailyReportsController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.DailyReportDTO;
+import com.sarg.CRM.Service.DailyReportServices;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/daily-report"})
+public class DailyReportsController {
+    @Autowired
+    private DailyReportServices reportService;
+
+    @PostMapping(value={"/submit"})
+    public ResponseEntity<String> submitReport(@RequestBody DailyReportDTO dto) {
+        this.reportService.saveReport(dto);
+        return ResponseEntity.ok((Object)"Report submitted successfully");
+    }
+
+    @GetMapping(value={"/GetReports/{userId}"})
+    public ResponseEntity<List<DailyReportDTO>> getReports(@PathVariable Long userId) {
+        return ResponseEntity.ok(this.reportService.getReportsByUserId(userId));
+    }
+
+    @GetMapping(value={"/user/{userId}/date/{date}"})
+    public ResponseEntity<List<DailyReportDTO>> getReportsByUserAndDate(@PathVariable Long userId, @PathVariable @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(this.reportService.getReportsByUserAndDate(userId, date));
+    }
+
+    @GetMapping(value={"/date/{date}"})
+    public ResponseEntity<List<DailyReportDTO>> getAllReportsByDate(@PathVariable @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(this.reportService.getAllReportsByDate(date));
+    }
+
+    @GetMapping(value={"/user/{userId}/month/{year}/{month}"})
+    public ResponseEntity<List<DailyReportDTO>> getReportsByUserAndMonth(@PathVariable Long userId, @PathVariable int year, @PathVariable int month) {
+        return ResponseEntity.ok(this.reportService.getReportsByUserAndMonth(userId, year, month));
+    }
+
+    @GetMapping(value={"/reports/{id}"})
+    public ResponseEntity<DailyReportDTO> getReportById(@PathVariable Long id) {
+        DailyReportDTO dto = this.reportService.getDailyReportById(id);
+        return ResponseEntity.ok((Object)dto);
+    }
+}
+
+// ===== com/sarg/CRM/Controller/ProjectController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.NotificationDto;
+import com.sarg.CRM.DTO.ProjectDeadlineDTO;
+import com.sarg.CRM.DTO.ProjectDto;
+import com.sarg.CRM.DTO.ProjectSummaryDTO;
+import com.sarg.CRM.DTO.TeamLeaderProjectStatsDTO;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Service.ProjectService;
+import com.sarg.CRM.Utility.generateProjectReport;
+import java.io.ByteArrayInputStream;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(value={"*"})
+@RestController
+@RequestMapping(value={"/Sarg/api/user/project"})
+public class ProjectController {
+    @Autowired
+    private ProjectService projectService;
+    @Autowired
+    generateProjectReport generateReport;
+
+    @PostMapping(value={"/assign-to-leader"})
+    @PreAuthorize(value="hasAuthority('ProjectManager')")
+    public ResponseEntity<String> assignProjectToLeader(@RequestBody ProjectDto projectDto) {
+        this.projectService.createAndAssignProjectToLeader(projectDto);
+        return ResponseEntity.ok((Object)"Project assigned to leader and notification sent.");
+    }
+
+    @PutMapping(value={"/{projectId}/assign-members"}, consumes={"application/json"})
+    @PreAuthorize(value="hasAuthority('TeamLeader')")
+    public ResponseEntity<String> assignTeamMembers(@PathVariable Long l, @RequestBody List<Long> list) {
+        this.projectService.assignTeamMembers(l, list);
+        return ResponseEntity.ok((Object)"Team members successfully assigned to project.");
+    }
+
+    @PutMapping(value={"/{projectId}/remove-members"}, consumes={"application/json"})
+    @PreAuthorize(value="hasAuthority('TeamLeader')")
+    public ResponseEntity<String> removeTeamMembers(@PathVariable Long l, @RequestBody List<Long> list) {
+        this.projectService.removeTeamMembers(l, list);
+        return ResponseEntity.ok((Object)"Selected team members successfully removed from project.");
+    }
+
+    @GetMapping(value={"/get-project"})
+    public ResponseEntity<List<ProjectSummaryDTO>> getAllProjectSummaries() {
+        List<ProjectSummaryDTO> list = this.projectService.getListOfProjects();
+        return ResponseEntity.ok(list);
+    }
+
+    @GetMapping(value={"/getbyproject/{id}"})
+    public ResponseEntity<ProjectDto> getProjectDetails(@PathVariable Long l) {
+        return ResponseEntity.ok((Object)this.projectService.getProjectDetailsById(l));
+    }
+
+    @GetMapping(value={"incomplete-payment-list"})
+    private List<Project> findProjectsWithPendingPayment() {
+        return this.projectService.findProjectsWithPendingPayment();
+    }
+
+    @GetMapping(value={"/full-payment"})
+    private ResponseEntity<?> getProjectListOFCompletePayment() {
+        Map<String, Object> map = this.projectService.getProjectListOFCompletePayment();
+        List list = (List)map.get("projects");
+        return list.isEmpty() ? ResponseEntity.ok(Map.of("message", "No fully paid projects found.")) : ResponseEntity.ok(map);
+    }
+
+    @GetMapping(value={"/partial-payment"})
+    private List<Project> findAllRemainingPaymentProjectsOrderedByMonth() {
+        List<Project> list = this.projectService.findAllRemainingPaymentProjectsOrderedByMonth();
+        System.out.println(list);
+        return list;
+    }
+
+    @PutMapping(value={"/{projectId}/accept/{leaderId}"})
+    public ResponseEntity<Map<String, Object>> acceptProject(@PathVariable Long l, @PathVariable Long l2) {
+        List<NotificationDto> list = this.projectService.acceptProject(l, l2);
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        hashMap.put("message", "\u2705 Project accepted successfully by team leader.");
+        hashMap.put("notificationsSent", list);
+        return ResponseEntity.ok(hashMap);
+    }
+
+    @PutMapping(value={"/{projectId}/complete/{leaderId}"})
+    public ResponseEntity<String> completeProject(@PathVariable Long l, @PathVariable Long l2) {
+        this.projectService.completeProject(l, l2);
+        return ResponseEntity.ok((Object)"\u2705 Project marked as COMPLETED successfully.");
+    }
+
+    @GetMapping(value={"/summary"})
+    public List<ProjectDto> getSummary() {
+        return this.projectService.getFullProjectSummaryForHR();
+    }
+
+    @GetMapping(value={"/stats"})
+    public ResponseEntity<Map<String, Object>> getProjectStats(@RequestParam(required=false) Long l, @RequestParam(required=false) Long l2) {
+        Map<String, Object> map = this.projectService.getProjectStats(l, l2);
+        return ResponseEntity.ok(map);
+    }
+
+    @GetMapping(value={"/get-by-leader/{leaderId}"})
+    public ResponseEntity<List<ProjectSummaryDTO>> getProjectsByLeaderId(@PathVariable Long l) {
+        List<ProjectSummaryDTO> list = this.projectService.getProjectsByLeaderId(l);
+        return ResponseEntity.ok(list);
+    }
+
+    @GetMapping(value={"/team-leaders/{leaderId}/status"})
+    public ResponseEntity<TeamLeaderProjectStatsDTO> getProjectStats(@PathVariable Long l) {
+        TeamLeaderProjectStatsDTO teamLeaderProjectStatsDTO = this.projectService.getStatsByTeamLeaderId(l);
+        return ResponseEntity.ok((Object)teamLeaderProjectStatsDTO);
+    }
+
+    @GetMapping(value={"/pdf/{projectId}"})
+    public ResponseEntity<byte[]> viewProjectPDF(@PathVariable Long l) {
+        try {
+            System.out.println("Inside controller method for PDF generation");
+            ByteArrayInputStream byteArrayInputStream = this.generateReport.generateProjectReport(l);
+            HttpHeaders httpHeaders = new HttpHeaders();
+            httpHeaders.setContentType(MediaType.APPLICATION_PDF);
+            httpHeaders.setContentDisposition(ContentDisposition.inline().filename("project-report.pdf").build());
+            return new ResponseEntity((Object)byteArrayInputStream.readAllBytes(), (MultiValueMap)httpHeaders, (HttpStatusCode)HttpStatus.OK);
+        }
+        catch (Exception exception) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)("Error generating report: " + exception.getMessage()).getBytes());
+        }
+    }
+
+    @GetMapping(value={"/upcoming-project-deadlines/{teamLeaderId}"})
+    public ResponseEntity<?> getUpcomingProjectDeadlines(@PathVariable Long l) {
+        List<ProjectDeadlineDTO> list = this.projectService.getUpcomingProjectDeadlines(l);
+        if (list.isEmpty()) {
+            HashMap<String, Object> hashMap = new HashMap<String, Object>();
+            hashMap.put("message", "No upcoming project deadlines");
+            hashMap.put("data", Collections.emptyList());
+            return ResponseEntity.ok(hashMap);
+        }
+        return ResponseEntity.ok(list);
+    }
+}
+
+// ===== com/sarg/CRM/Controller/TaskController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.BestEmployeeDTO;
+import com.sarg.CRM.DTO.EmployeeTaskReportDto;
+import com.sarg.CRM.DTO.MonthlyPerformanceDTO;
+import com.sarg.CRM.DTO.PerformanceDto;
+import com.sarg.CRM.DTO.ProjectHealthStatusDTO;
+import com.sarg.CRM.DTO.TaskDto;
+import com.sarg.CRM.DTO.TaskReportDTO;
+import com.sarg.CRM.DTO.TaskSummaryDto;
+import com.sarg.CRM.DTO.TeamTaskSummaryDTO;
+import com.sarg.CRM.DTO.UpcomingDeadlineDTO;
+import com.sarg.CRM.Service.PerformanceService;
+import com.sarg.CRM.Service.TaskService;
+import com.sarg.CRM.Utility.TaskPDFGenerator;
+import java.io.ByteArrayInputStream;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/Task"})
+public class TaskController {
+    @Autowired
+    private TaskService taskService;
+    @Autowired
+    private PerformanceService performanceService;
+
+    @PostMapping(value={"/create"})
+    public ResponseEntity<TaskDto> createTask(@RequestBody TaskDto taskDto) {
+        return ResponseEntity.ok((Object)this.taskService.createTask(taskDto));
+    }
+
+    @GetMapping(value={"/userwithid/{userId}"})
+    public ResponseEntity<List<TaskDto>> getTasks(@PathVariable Long l) {
+        return ResponseEntity.ok(this.taskService.getTasksForUser(l));
+    }
+
+    @PutMapping(value={"/accept/{taskId}"})
+    public ResponseEntity<String> acceptTask(@PathVariable Long l) {
+        this.taskService.acceptTask(l);
+        return ResponseEntity.ok((Object)"Task accepted successfully.");
+    }
+
+    @PutMapping(value={"/complete/{taskId}"})
+    public ResponseEntity<String> completeTask(@PathVariable Long l) {
+        this.taskService.completeTask(l);
+        return ResponseEntity.ok((Object)"Task marked as completed.");
+    }
+
+    @GetMapping(value={"/user-report/{userId}"})
+    public ResponseEntity<EmployeeTaskReportDto> getReport(@PathVariable Long l) {
+        EmployeeTaskReportDto employeeTaskReportDto = this.taskService.generateReportForUser(l);
+        return ResponseEntity.ok((Object)employeeTaskReportDto);
+    }
+
+    @GetMapping(value={"/performance/{userId}"})
+    public ResponseEntity<PerformanceDto> getPerformanceByUserId(@PathVariable Long l) {
+        return ResponseEntity.ok((Object)this.performanceService.getPerformanceByUserId(l));
+    }
+
+    @GetMapping(value={"/all"})
+    public ResponseEntity<List<PerformanceDto>> getAllPerformances() {
+        return ResponseEntity.ok(this.performanceService.getAllEmployeePerformances());
+    }
+
+    @PostMapping(value={"/verify/{taskId}"})
+    public ResponseEntity<String> verifyAndRateTask(@PathVariable Long l, @RequestBody Map<String, Object> map) {
+        Integer n = (Integer)map.get("rating");
+        String string = (String)map.get("review");
+        Long l2 = Long.valueOf(map.get("verifierUserId").toString());
+        this.taskService.verifyAndRateTask(l, n, string, l2);
+        return ResponseEntity.ok((Object)"Task verified and rated successfully");
+    }
+
+    @GetMapping(value={"/best-employees"})
+    public ResponseEntity<List<BestEmployeeDTO>> getBestEmployees() {
+        return ResponseEntity.ok(this.performanceService.getTopEmployeesOfWeek(3));
+    }
+
+    @GetMapping(value={"/performance/monthly"})
+    public ResponseEntity<List<MonthlyPerformanceDTO>> getMonthlyPerformanceChart() {
+        return ResponseEntity.ok(this.taskService.getMonthlyPerformance());
+    }
+
+    @GetMapping(value={"/userTask/{userId}"})
+    public ResponseEntity<List<TaskDto>> getAllTasksForEmployee(@PathVariable Long l) {
+        List<TaskDto> list = this.taskService.getTasksByUserId(l);
+        return ResponseEntity.ok(list);
+    }
+
+    @GetMapping(value={"/taskuser/{userId}/summary"})
+    public ResponseEntity<TaskSummaryDto> getTaskSummary(@PathVariable Long l) {
+        TaskSummaryDto taskSummaryDto = this.taskService.getTaskSummaryForUser(l);
+        return ResponseEntity.ok((Object)taskSummaryDto);
+    }
+
+    @GetMapping(value={"/{userId}/tasks-by-date"})
+    public ResponseEntity<List<TaskDto>> getTasksByDate(@PathVariable Long l, @RequestParam(value="date") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate localDate) {
+        List<TaskDto> list = this.taskService.getTasksForUserByDate(l, localDate);
+        return ResponseEntity.ok(list);
+    }
+
+    @GetMapping(value={"/monthly/{userId}"})
+    public ResponseEntity<List<MonthlyPerformanceDTO>> getMonthlyPerformanceByUser(@PathVariable Long l) {
+        return ResponseEntity.ok(this.taskService.getMonthlyPerformanceByUser(l));
+    }
+
+    @GetMapping(value={"/getByTask/{taskId}"})
+    public ResponseEntity<TaskDto> getTaskById(@PathVariable Long l) {
+        TaskDto taskDto = this.taskService.getTaskDtoById(l);
+        return ResponseEntity.ok((Object)taskDto);
+    }
+
+    @GetMapping(value={"/summary/{teamLeaderId}"})
+    public TeamTaskSummaryDTO getTaskSummaryByteamLeaderID(@PathVariable Long l) {
+        return this.taskService.getTeamTaskSummary(l);
+    }
+
+    @GetMapping(value={"/project-health/{teamLeaderId}"})
+    public ResponseEntity<List<ProjectHealthStatusDTO>> getProjectHealthStatus(@PathVariable Long l) {
+        List<ProjectHealthStatusDTO> list = this.taskService.getProjectHealthStatusByTeamLeader(l);
+        return ResponseEntity.ok(list);
+    }
+
+    @GetMapping(value={"/upcoming-deadlines/{teamLeaderId}"})
+    public ResponseEntity<?> getUpcomingDeadlines(@PathVariable Long l) {
+        List<UpcomingDeadlineDTO> list = this.taskService.getUpcomingDeadlines(l);
+        if (list.isEmpty()) {
+            HashMap<String, Object> hashMap = new HashMap<String, Object>();
+            hashMap.put("message", "No upcoming deadlines");
+            hashMap.put("data", Collections.emptyList());
+            return ResponseEntity.ok(hashMap);
+        }
+        return ResponseEntity.ok(list);
+    }
+
+    @PutMapping(value={"/{taskId}/verify"})
+    public ResponseEntity<String> verifyTask(@PathVariable Long l) {
+        this.taskService.verifyOrRejectTask(l, true);
+        return ResponseEntity.ok((Object)"\u2705 Task verified successfully!");
+    }
+
+    @PutMapping(value={"/{taskId}/reject"})
+    public ResponseEntity<String> rejectTask(@PathVariable Long l) {
+        this.taskService.verifyOrRejectTask(l, false);
+        return ResponseEntity.ok((Object)"\u274c Task rejected successfully!");
+    }
+
+    @GetMapping(value={"/report"})
+    public ResponseEntity<TaskReportDTO> getTasksByUserAndProject(@RequestParam Long l, @RequestParam Long l2) {
+        TaskReportDTO taskReportDTO = this.taskService.getTasksByUserAndProject(l, l2);
+        return ResponseEntity.ok((Object)taskReportDTO);
+    }
+
+    @GetMapping(value={"/report/pdf"})
+    public ResponseEntity<byte[]> getTasksReportPDF(@RequestParam Long l, @RequestParam Long l2) {
+        TaskReportDTO taskReportDTO = this.taskService.getTasksByUserAndProject(l, l2);
+        ByteArrayInputStream byteArrayInputStream = TaskPDFGenerator.generateTaskReportPDF(taskReportDTO);
+        HttpHeaders httpHeaders = new HttpHeaders();
+        httpHeaders.add("Content-Disposition", "inline; filename=task-report.pdf");
+        return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().headers(httpHeaders)).contentType(MediaType.APPLICATION_PDF).body((Object)byteArrayInputStream.readAllBytes());
+    }
+}
+
+// ===== com/sarg/CRM/DTO/DailyReportDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+
+public class DailyReportDTO {
+    private Long id;
+    private Long userId;
+    private String userName;
+    private Long projectId;
+    private String projectName;
+    private LocalDate date;
+    private String modulesWorked;
+    private String completedWork;
+    private String inProgressWork;
+    private String issues;
+    private String nextDayPlan;
+    private String remarks;
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getUserName() {
+        return this.userName;
+    }
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public String getModulesWorked() {
+        return this.modulesWorked;
+    }
+
+    public void setModulesWorked(String modulesWorked) {
+        this.modulesWorked = modulesWorked;
+    }
+
+    public String getCompletedWork() {
+        return this.completedWork;
+    }
+
+    public void setCompletedWork(String completedWork) {
+        this.completedWork = completedWork;
+    }
+
+    public String getInProgressWork() {
+        return this.inProgressWork;
+    }
+
+    public void setInProgressWork(String inProgressWork) {
+        this.inProgressWork = inProgressWork;
+    }
+
+    public String getIssues() {
+        return this.issues;
+    }
+
+    public void setIssues(String issues) {
+        this.issues = issues;
+    }
+
+    public String getNextDayPlan() {
+        return this.nextDayPlan;
+    }
+
+    public void setNextDayPlan(String nextDayPlan) {
+        this.nextDayPlan = nextDayPlan;
+    }
+
+    public String getRemarks() {
+        return this.remarks;
+    }
+
+    public void setRemarks(String remarks) {
+        this.remarks = remarks;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/DayWiseTaskDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.TaskDto;
+import java.time.LocalDate;
+import java.util.List;
+
+public class DayWiseTaskDTO {
+    private LocalDate date;
+    private List<TaskDto> tasks;
+
+    public LocalDate getDate() {
+        return this.date;
+    }
+
+    public void setDate(LocalDate date) {
+        this.date = date;
+    }
+
+    public List<TaskDto> getTasks() {
+        return this.tasks;
+    }
+
+    public void setTasks(List<TaskDto> tasks) {
+        this.tasks = tasks;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/EmployeeTaskReportDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.util.List;
+
+public class EmployeeTaskReportDto {
+    private Long employeeId;
+    private String employeeName;
+    private String role;
+    private String assignedBy;
+    private String projectName;
+    private String duration;
+    private String imageUrl;
+    private List<TaskRow> taskDetails;
+    private WorkSummary summary;
+
+    public Long getEmployeeId() {
+        return this.employeeId;
+    }
+
+    public void setEmployeeId(Long employeeId) {
+        this.employeeId = employeeId;
+    }
+
+    public String getEmployeeName() {
+        return this.employeeName;
+    }
+
+    public void setEmployeeName(String employeeName) {
+        this.employeeName = employeeName;
+    }
+
+    public String getRole() {
+        return this.role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
+    }
+
+    public String getAssignedBy() {
+        return this.assignedBy;
+    }
+
+    public void setAssignedBy(String assignedBy) {
+        this.assignedBy = assignedBy;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public String getDuration() {
+        return this.duration;
+    }
+
+    public void setDuration(String duration) {
+        this.duration = duration;
+    }
+
+    public String getImageUrl() {
+        return this.imageUrl;
+    }
+
+    public void setImageUrl(String imageUrl) {
+        this.imageUrl = imageUrl;
+    }
+
+    public List<TaskRow> getTaskDetails() {
+        return this.taskDetails;
+    }
+
+    public void setTaskDetails(List<TaskRow> taskDetails) {
+        this.taskDetails = taskDetails;
+    }
+
+    public WorkSummary getSummary() {
+        return this.summary;
+    }
+
+    public void setSummary(WorkSummary summary) {
+        this.summary = summary;
+    }
+
+    public static class WorkSummary {
+        private int totalTasks;
+        private int completed;
+        private int ongoing;
+        private int pending;
+        private int totalHours;
+        private String progressPercentage;
+
+        public int getTotalTasks() {
+            return this.totalTasks;
+        }
+
+        public void setTotalTasks(int totalTasks) {
+            this.totalTasks = totalTasks;
+        }
+
+        public int getCompleted() {
+            return this.completed;
+        }
+
+        public void setCompleted(int completed) {
+            this.completed = completed;
+        }
+
+        public int getOngoing() {
+            return this.ongoing;
+        }
+
+        public void setOngoing(int ongoing) {
+            this.ongoing = ongoing;
+        }
+
+        public int getPending() {
+            return this.pending;
+        }
+
+        public void setPending(int pending) {
+            this.pending = pending;
+        }
+
+        public int getTotalHours() {
+            return this.totalHours;
+        }
+
+        public void setTotalHours(int totalHours) {
+            this.totalHours = totalHours;
+        }
+
+        public String getProgressPercentage() {
+            return this.progressPercentage;
+        }
+
+        public void setProgressPercentage(String progressPercentage) {
+            this.progressPercentage = progressPercentage;
+        }
+
+        public boolean equals(Object o) {
+            if (o == this) {
+                return true;
+            }
+            if (!(o instanceof WorkSummary)) {
+                return false;
+            }
+            WorkSummary other = (WorkSummary)o;
+            if (!other.canEqual(this)) {
+                return false;
+            }
+            if (this.getTotalTasks() != other.getTotalTasks()) {
+                return false;
+            }
+            if (this.getCompleted() != other.getCompleted()) {
+                return false;
+            }
+            if (this.getOngoing() != other.getOngoing()) {
+                return false;
+            }
+            if (this.getPending() != other.getPending()) {
+                return false;
+            }
+            if (this.getTotalHours() != other.getTotalHours()) {
+                return false;
+            }
+            String this$progressPercentage = this.getProgressPercentage();
+            String other$progressPercentage = other.getProgressPercentage();
+            return !(this$progressPercentage == null ? other$progressPercentage != null : !this$progressPercentage.equals(other$progressPercentage));
+        }
+
+        protected boolean canEqual(Object other) {
+            return other instanceof WorkSummary;
+        }
+
+        public int hashCode() {
+            int PRIME = 59;
+            int result = 1;
+            result = result * 59 + this.getTotalTasks();
+            result = result * 59 + this.getCompleted();
+            result = result * 59 + this.getOngoing();
+            result = result * 59 + this.getPending();
+            result = result * 59 + this.getTotalHours();
+            String $progressPercentage = this.getProgressPercentage();
+            result = result * 59 + ($progressPercentage == null ? 43 : $progressPercentage.hashCode());
+            return result;
+        }
+
+        public String toString() {
+            return "EmployeeTaskReportDto.WorkSummary(totalTasks=" + this.getTotalTasks() + ", completed=" + this.getCompleted() + ", ongoing=" + this.getOngoing() + ", pending=" + this.getPending() + ", totalHours=" + this.getTotalHours() + ", progressPercentage=" + this.getProgressPercentage() + ")";
+        }
+    }
+
+    public static class TaskRow {
+        private Long taskId;
+        private String task;
+        private String remarks;
+        private int hours;
+        private String status;
+
+        public Long getTaskId() {
+            return this.taskId;
+        }
+
+        public void setTaskId(Long taskId) {
+            this.taskId = taskId;
+        }
+
+        public String getTask() {
+            return this.task;
+        }
+
+        public void setTask(String task) {
+            this.task = task;
+        }
+
+        public String getRemarks() {
+            return this.remarks;
+        }
+
+        public void setRemarks(String remarks) {
+            this.remarks = remarks;
+        }
+
+        public int getHours() {
+            return this.hours;
+        }
+
+        public void setHours(int hours) {
+            this.hours = hours;
+        }
+
+        public String getStatus() {
+            return this.status;
+        }
+
+        public void setStatus(String status) {
+            this.status = status;
+        }
+
+        public boolean equals(Object o) {
+            if (o == this) {
+                return true;
+            }
+            if (!(o instanceof TaskRow)) {
+                return false;
+            }
+            TaskRow other = (TaskRow)o;
+            if (!other.canEqual(this)) {
+                return false;
+            }
+            if (this.getHours() != other.getHours()) {
+                return false;
+            }
+            Long this$taskId = this.getTaskId();
+            Long other$taskId = other.getTaskId();
+            if (this$taskId == null ? other$taskId != null : !((Object)this$taskId).equals(other$taskId)) {
+                return false;
+            }
+            String this$task = this.getTask();
+            String other$task = other.getTask();
+            if (this$task == null ? other$task != null : !this$task.equals(other$task)) {
+                return false;
+            }
+            String this$remarks = this.getRemarks();
+            String other$remarks = other.getRemarks();
+            if (this$remarks == null ? other$remarks != null : !this$remarks.equals(other$remarks)) {
+                return false;
+            }
+            String this$status = this.getStatus();
+            String other$status = other.getStatus();
+            return !(this$status == null ? other$status != null : !this$status.equals(other$status));
+        }
+
+        protected boolean canEqual(Object other) {
+            return other instanceof TaskRow;
+        }
+
+        public int hashCode() {
+            int PRIME = 59;
+            int result = 1;
+            result = result * 59 + this.getHours();
+            Long $taskId = this.getTaskId();
+            result = result * 59 + ($taskId == null ? 43 : ((Object)$taskId).hashCode());
+            String $task = this.getTask();
+            result = result * 59 + ($task == null ? 43 : $task.hashCode());
+            String $remarks = this.getRemarks();
+            result = result * 59 + ($remarks == null ? 43 : $remarks.hashCode());
+            String $status = this.getStatus();
+            result = result * 59 + ($status == null ? 43 : $status.hashCode());
+            return result;
+        }
+
+        public String toString() {
+            return "EmployeeTaskReportDto.TaskRow(taskId=" + this.getTaskId() + ", task=" + this.getTask() + ", remarks=" + this.getRemarks() + ", hours=" + this.getHours() + ", status=" + this.getStatus() + ")";
+        }
+    }
+}
+
+// ===== com/sarg/CRM/DTO/FullyPaidProjectDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class FullyPaidProjectDTO {
+    private String projectName;
+    private String finalBill;
+    private String customerName;
+    private String recevied_amount;
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public String getFinalBill() {
+        return this.finalBill;
+    }
+
+    public void setFinalBill(String finalBill) {
+        this.finalBill = finalBill;
+    }
+
+    public String getCustomerName() {
+        return this.customerName;
+    }
+
+    public void setCustomerName(String customerName) {
+        this.customerName = customerName;
+    }
+
+    public String getRecevied_amount() {
+        return this.recevied_amount;
+    }
+
+    public void setRecevied_amount(String recevied_amount) {
+        this.recevied_amount = recevied_amount;
+    }
+
+    public FullyPaidProjectDTO(String projectName, String finalBill, String customerName, String recevied_amount) {
+        this.projectName = projectName;
+        this.finalBill = finalBill;
+        this.customerName = customerName;
+        this.recevied_amount = recevied_amount;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/ProjectDeadlineDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDateTime;
+
+public class ProjectDeadlineDTO {
+    private String projectName;
+    private LocalDateTime deadlineDate;
+    private String label;
+    private String description;
+
+    public ProjectDeadlineDTO(String projectName, LocalDateTime deadlineDate, String label, String description) {
+        this.projectName = projectName;
+        this.deadlineDate = deadlineDate;
+        this.label = label;
+        this.description = description;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public LocalDateTime getDeadlineDate() {
+        return this.deadlineDate;
+    }
+
+    public void setDeadlineDate(LocalDateTime deadlineDate) {
+        this.deadlineDate = deadlineDate;
+    }
+
+    public String getLabel() {
+        return this.label;
+    }
+
+    public void setLabel(String label) {
+        this.label = label;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/ProjectDto.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.RoleDistributionDTO;
+import com.sarg.CRM.DTO.TaskDto;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+
+public class ProjectDto {
+    private Long projectId;
+    private String leaderRole;
+    private String pname;
+    private String description;
+    private String requirement;
+    private String modules;
+    private String finalBill;
+    private String receviedAmount;
+    private Double totalAmount;
+    private Double paidAmount;
+    private Double remaining;
+    private LocalDateTime startDate;
+    private LocalDateTime deadLineDate;
+    private Long leaderId;
+    private Long customerId;
+    private Long companyServiceId;
+    private LocalDateTime acceptedDate;
+    private String status;
+    private String leaderName;
+    private String leaderEmail;
+    private List<MemberProfile> memberProfiles;
+    private Map<Long, TaskDto> latestTask;
+    private long totalTasks;
+    private long completedTasks;
+    private long pendingTasks;
+    private List<RoleDistributionDTO> roleDistributionChart;
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public String getLeaderRole() {
+        return this.leaderRole;
+    }
+
+    public void setLeaderRole(String leaderRole) {
+        this.leaderRole = leaderRole;
+    }
+
+    public Map<Long, TaskDto> getLatestTask() {
+        return this.latestTask;
+    }
+
+    public void setLatestTask(Map<Long, TaskDto> latestTask) {
+        this.latestTask = latestTask;
+    }
+
+    public String getPname() {
+        return this.pname;
+    }
+
+    public void setPname(String pname) {
+        this.pname = pname;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getRequirement() {
+        return this.requirement;
+    }
+
+    public void setRequirement(String requirement) {
+        this.requirement = requirement;
+    }
+
+    public String getModules() {
+        return this.modules;
+    }
+
+    public void setModules(String modules) {
+        this.modules = modules;
+    }
+
+    public String getFinalBill() {
+        return this.finalBill;
+    }
+
+    public void setFinalBill(String finalBill) {
+        this.finalBill = finalBill;
+    }
+
+    public String getReceviedAmount() {
+        return this.receviedAmount;
+    }
+
+    public void setReceviedAmount(String receviedAmount) {
+        this.receviedAmount = receviedAmount;
+    }
+
+    public Double getTotalAmount() {
+        return this.totalAmount;
+    }
+
+    public void setTotalAmount(Double totalAmount) {
+        this.totalAmount = totalAmount;
+    }
+
+    public Double getPaidAmount() {
+        return this.paidAmount;
+    }
+
+    public void setPaidAmount(Double paidAmount) {
+        this.paidAmount = paidAmount;
+    }
+
+    public Double getRemaining() {
+        return this.remaining;
+    }
+
+    public void setRemaining(Double remaining) {
+        this.remaining = remaining;
+    }
+
+    public LocalDateTime getStartDate() {
+        return this.startDate;
+    }
+
+    public void setStartDate(LocalDateTime startDate) {
+        this.startDate = startDate;
+    }
+
+    public LocalDateTime getDeadLineDate() {
+        return this.deadLineDate;
+    }
+
+    public void setDeadLineDate(LocalDateTime deadLineDate) {
+        this.deadLineDate = deadLineDate;
+    }
+
+    public Long getLeaderId() {
+        return this.leaderId;
+    }
+
+    public void setLeaderId(Long leaderId) {
+        this.leaderId = leaderId;
+    }
+
+    public Long getCustomerId() {
+        return this.customerId;
+    }
+
+    public void setCustomerId(Long customerId) {
+        this.customerId = customerId;
+    }
+
+    public Long getCompanyServiceId() {
+        return this.companyServiceId;
+    }
+
+    public void setCompanyServiceId(Long companyServiceId) {
+        this.companyServiceId = companyServiceId;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getLeaderName() {
+        return this.leaderName;
+    }
+
+    public void setLeaderName(String leaderName) {
+        this.leaderName = leaderName;
+    }
+
+    public String getLeaderEmail() {
+        return this.leaderEmail;
+    }
+
+    public void setLeaderEmail(String leaderEmail) {
+        this.leaderEmail = leaderEmail;
+    }
+
+    public List<MemberProfile> getMemberProfiles() {
+        return this.memberProfiles;
+    }
+
+    public void setMemberProfiles(List<MemberProfile> memberProfiles) {
+        this.memberProfiles = memberProfiles;
+    }
+
+    public long getTotalTasks() {
+        return this.totalTasks;
+    }
+
+    public void setTotalTasks(long totalTasks) {
+        this.totalTasks = totalTasks;
+    }
+
+    public long getCompletedTasks() {
+        return this.completedTasks;
+    }
+
+    public void setCompletedTasks(long completedTasks) {
+        this.completedTasks = completedTasks;
+    }
+
+    public long getPendingTasks() {
+        return this.pendingTasks;
+    }
+
+    public void setPendingTasks(long pendingTasks) {
+        this.pendingTasks = pendingTasks;
+    }
+
+    public List<RoleDistributionDTO> getRoleDistributionChart() {
+        return this.roleDistributionChart;
+    }
+
+    public void setRoleDistributionChart(List<RoleDistributionDTO> roleDistributionChart) {
+        this.roleDistributionChart = roleDistributionChart;
+    }
+
+    public LocalDateTime getAcceptedDate() {
+        return this.acceptedDate;
+    }
+
+    public void setAcceptedDate(LocalDateTime acceptedDate) {
+        this.acceptedDate = acceptedDate;
+    }
+
+    public static class MemberProfile {
+        private Long id;
+        private String firstName;
+        private String lastName;
+        private String email;
+
+        public Long getId() {
+            return this.id;
+        }
+
+        public void setId(Long id) {
+            this.id = id;
+        }
+
+        public String getFirstName() {
+            return this.firstName;
+        }
+
+        public void setFirstName(String firstName) {
+            this.firstName = firstName;
+        }
+
+        public String getLastName() {
+            return this.lastName;
+        }
+
+        public void setLastName(String lastName) {
+            this.lastName = lastName;
+        }
+
+        public String getEmail() {
+            return this.email;
+        }
+
+        public void setEmail(String email) {
+            this.email = email;
+        }
+
+        public MemberProfile(Long id, String firstName, String lastName, String email) {
+            this.id = id;
+            this.firstName = firstName;
+            this.lastName = lastName;
+            this.email = email;
+        }
+
+        public MemberProfile() {
+        }
+    }
+}
+
+// ===== com/sarg/CRM/DTO/ProjectHealthStatusDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class ProjectHealthStatusDTO {
+    private String projectName;
+    private String status;
+    private double completionPercentage;
+
+    public ProjectHealthStatusDTO(String projectName, String status, double completionPercentage) {
+        this.projectName = projectName;
+        this.status = status;
+        this.completionPercentage = completionPercentage;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public double getCompletionPercentage() {
+        return this.completionPercentage;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public void setCompletionPercentage(double completionPercentage) {
+        this.completionPercentage = completionPercentage;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/ProjectRevenueDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class ProjectRevenueDTO {
+    private Long projectId;
+    private String projectName;
+    private Double totalRevenue;
+
+    public ProjectRevenueDTO(Long projectId, String projectName, Double totalRevenue) {
+        this.projectId = projectId;
+        this.projectName = projectName;
+        this.totalRevenue = totalRevenue;
+    }
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public Double getTotalRevenue() {
+        return this.totalRevenue;
+    }
+
+    public void setTotalRevenue(Double totalRevenue) {
+        this.totalRevenue = totalRevenue;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/ProjectSummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDateTime;
+
+public class ProjectSummaryDTO {
+    private Long projectId;
+    private String pname;
+    private String description;
+    private String modules;
+    private String teamLeadName;
+    private int totalMembers;
+    private LocalDateTime startDate;
+    private LocalDateTime deadline;
+    private String status;
+
+    public ProjectSummaryDTO(Long projectId, String pname, String description, String modules, String teamLeadName, int totalMembers, LocalDateTime startDate, LocalDateTime deadline, String status) {
+        this.projectId = projectId;
+        this.pname = pname;
+        this.description = description;
+        this.modules = modules;
+        this.teamLeadName = teamLeadName;
+        this.totalMembers = totalMembers;
+        this.startDate = startDate;
+        this.deadline = deadline;
+        this.status = status;
+    }
+
+    public ProjectSummaryDTO() {
+    }
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public String getPname() {
+        return this.pname;
+    }
+
+    public void setPname(String pname) {
+        this.pname = pname;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getModules() {
+        return this.modules;
+    }
+
+    public void setModules(String modules) {
+        this.modules = modules;
+    }
+
+    public String getTeamLeadName() {
+        return this.teamLeadName;
+    }
+
+    public void setTeamLeadName(String teamLeadName) {
+        this.teamLeadName = teamLeadName;
+    }
+
+    public int getTotalMembers() {
+        return this.totalMembers;
+    }
+
+    public void setTotalMembers(int totalMembers) {
+        this.totalMembers = totalMembers;
+    }
+
+    public LocalDateTime getStartDate() {
+        return this.startDate;
+    }
+
+    public void setStartDate(LocalDateTime startDate) {
+        this.startDate = startDate;
+    }
+
+    public LocalDateTime getDeadline() {
+        return this.deadline;
+    }
+
+    public void setDeadline(LocalDateTime deadline) {
+        this.deadline = deadline;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/TaskDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+public class TaskDto {
+    private Long id;
+    private String title;
+    private String description;
+    private LocalDate assignedDate;
+    private LocalDate dueDate;
+    private String priority;
+    private String status;
+    private boolean isAccepted;
+    private boolean isCompleted;
+    private LocalDateTime completedOn;
+    private Integer delayInDays;
+    private Long assignedToId;
+    private Long projectId;
+    private String assignedToName;
+    private String projectName;
+    private String verifiedByName;
+    private boolean verifiedByTL;
+    private Long workingHours;
+    private String badgeStatus;
+
+    public String getVerifiedByName() {
+        return this.verifiedByName;
+    }
+
+    public void setVerifiedByName(String verifiedByName) {
+        this.verifiedByName = verifiedByName;
+    }
+
+    public boolean isCompleted() {
+        return this.isCompleted;
+    }
+
+    public String getBadgeStatus() {
+        return this.badgeStatus;
+    }
+
+    public void setBadgeStatus(String badgeStatus) {
+        this.badgeStatus = badgeStatus;
+    }
+
+    public void setCompleted(boolean completed) {
+        this.isCompleted = completed;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getTitle() {
+        return this.title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public LocalDate getAssignedDate() {
+        return this.assignedDate;
+    }
+
+    public void setAssignedDate(LocalDate assignedDate) {
+        this.assignedDate = assignedDate;
+    }
+
+    public LocalDate getDueDate() {
+        return this.dueDate;
+    }
+
+    public void setDueDate(LocalDate dueDate) {
+        this.dueDate = dueDate;
+    }
+
+    public String getPriority() {
+        return this.priority;
+    }
+
+    public void setPriority(String priority) {
+        this.priority = priority;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public boolean isAccepted() {
+        return this.isAccepted;
+    }
+
+    public void setAccepted(boolean accepted) {
+        this.isAccepted = accepted;
+    }
+
+    public LocalDateTime getCompletedOn() {
+        return this.completedOn;
+    }
+
+    public void setCompletedOn(LocalDateTime completedOn) {
+        this.completedOn = completedOn;
+    }
+
+    public Integer getDelayInDays() {
+        return this.delayInDays;
+    }
+
+    public void setDelayInDays(Integer delayInDays) {
+        this.delayInDays = delayInDays;
+    }
+
+    public Long getAssignedToId() {
+        return this.assignedToId;
+    }
+
+    public void setAssignedToId(Long assignedToId) {
+        this.assignedToId = assignedToId;
+    }
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public String getAssignedToName() {
+        return this.assignedToName;
+    }
+
+    public void setAssignedToName(String assignedToName) {
+        this.assignedToName = assignedToName;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public Long getWorkingHours() {
+        return this.workingHours;
+    }
+
+    public void setWorkingHours(Long workingHours) {
+        this.workingHours = workingHours;
+    }
+
+    public boolean getVerifiedByTL() {
+        return this.verifiedByTL;
+    }
+
+    public void setVerifiedByTL(boolean verifiedByTL) {
+        this.verifiedByTL = verifiedByTL;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/TaskReportDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.TaskDto;
+import java.util.List;
+
+public class TaskReportDTO {
+    private Long userId;
+    private Long projectId;
+    private int totalTasks;
+    private int completedTasks;
+    private int delayedTasks;
+    private int onTimeTasks;
+    private List<TaskDto> tasks;
+    private String userFirstName;
+    private String userLastName;
+    private String userRole;
+    private String userDesignation;
+    private String projectName;
+    private String teamLeaderName;
+
+    public TaskReportDTO() {
+    }
+
+    public TaskReportDTO(Long userId, Long projectId, int totalTasks, int completedTasks, int delayedTasks, int onTimeTasks, List<TaskDto> tasks) {
+        this.userId = userId;
+        this.projectId = projectId;
+        this.totalTasks = totalTasks;
+        this.completedTasks = completedTasks;
+        this.delayedTasks = delayedTasks;
+        this.onTimeTasks = onTimeTasks;
+        this.tasks = tasks;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public int getTotalTasks() {
+        return this.totalTasks;
+    }
+
+    public void setTotalTasks(int totalTasks) {
+        this.totalTasks = totalTasks;
+    }
+
+    public int getCompletedTasks() {
+        return this.completedTasks;
+    }
+
+    public void setCompletedTasks(int completedTasks) {
+        this.completedTasks = completedTasks;
+    }
+
+    public int getDelayedTasks() {
+        return this.delayedTasks;
+    }
+
+    public void setDelayedTasks(int delayedTasks) {
+        this.delayedTasks = delayedTasks;
+    }
+
+    public int getOnTimeTasks() {
+        return this.onTimeTasks;
+    }
+
+    public void setOnTimeTasks(int onTimeTasks) {
+        this.onTimeTasks = onTimeTasks;
+    }
+
+    public List<TaskDto> getTasks() {
+        return this.tasks;
+    }
+
+    public void setTasks(List<TaskDto> tasks) {
+        this.tasks = tasks;
+    }
+
+    public String getUserFirstName() {
+        return this.userFirstName;
+    }
+
+    public void setUserFirstName(String userFirstName) {
+        this.userFirstName = userFirstName;
+    }
+
+    public String getUserLastName() {
+        return this.userLastName;
+    }
+
+    public void setUserLastName(String userLastName) {
+        this.userLastName = userLastName;
+    }
+
+    public String getUserRole() {
+        return this.userRole;
+    }
+
+    public void setUserRole(String userRole) {
+        this.userRole = userRole;
+    }
+
+    public String getUserDesignation() {
+        return this.userDesignation;
+    }
+
+    public void setUserDesignation(String userDesignation) {
+        this.userDesignation = userDesignation;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public String getTeamLeaderName() {
+        return this.teamLeaderName;
+    }
+
+    public void setTeamLeaderName(String teamLeaderName) {
+        this.teamLeaderName = teamLeaderName;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/TaskStatus.java =====
+package com.sarg.CRM.DTO;
+
+public class TaskStatus {
+    public String PENDING = "PENDING";
+    public String IN_PROGRESS = "IN_PROGRESS";
+    public String COMPLETED = "COMPLETED";
+    public String VERIFIED = "VERIFIED";
+    public String REJECTED = "REJECTED";
+
+    private TaskStatus() {
+    }
+}
+
+// ===== com/sarg/CRM/DTO/TaskSummaryDto.java =====
+package com.sarg.CRM.DTO;
+
+public class TaskSummaryDto {
+    private Long userId;
+    private int totalTasks;
+    private int acceptedTasks;
+    private int completedTasks;
+    private int pendingTasks;
+
+    public TaskSummaryDto(Long userId, int totalTasks, int acceptedTasks, int completedTasks, int pendingTasks) {
+        this.userId = userId;
+        this.totalTasks = totalTasks;
+        this.acceptedTasks = acceptedTasks;
+        this.completedTasks = completedTasks;
+        this.pendingTasks = pendingTasks;
+    }
+
+    public TaskSummaryDto() {
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public int getTotalTasks() {
+        return this.totalTasks;
+    }
+
+    public void setTotalTasks(int totalTasks) {
+        this.totalTasks = totalTasks;
+    }
+
+    public int getAcceptedTasks() {
+        return this.acceptedTasks;
+    }
+
+    public void setAcceptedTasks(int acceptedTasks) {
+        this.acceptedTasks = acceptedTasks;
+    }
+
+    public int getCompletedTasks() {
+        return this.completedTasks;
+    }
+
+    public void setCompletedTasks(int completedTasks) {
+        this.completedTasks = completedTasks;
+    }
+
+    public int getPendingTasks() {
+        return this.pendingTasks;
+    }
+
+    public void setPendingTasks(int pendingTasks) {
+        this.pendingTasks = pendingTasks;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/TeamLeaderProjectStatsDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class TeamLeaderProjectStatsDTO {
+    private Long leaderId;
+    private String name;
+    private String designation;
+    private Long totalProjects;
+    private Long accepted;
+    private Long completed;
+    private Long pending;
+
+    public TeamLeaderProjectStatsDTO(Long leaderId, String name, String designation, Long totalProjects, Long accepted, Long completed, Long pending) {
+        this.leaderId = leaderId;
+        this.name = name;
+        this.designation = designation;
+        this.totalProjects = totalProjects;
+        this.accepted = accepted;
+        this.completed = completed;
+        this.pending = pending;
+    }
+
+    public Long getLeaderId() {
+        return this.leaderId;
+    }
+
+    public void setLeaderId(Long leaderId) {
+        this.leaderId = leaderId;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getDesignation() {
+        return this.designation;
+    }
+
+    public void setDesignation(String designation) {
+        this.designation = designation;
+    }
+
+    public Long getTotalProjects() {
+        return this.totalProjects;
+    }
+
+    public void setTotalProjects(Long totalProjects) {
+        this.totalProjects = totalProjects;
+    }
+
+    public Long getAccepted() {
+        return this.accepted;
+    }
+
+    public void setAccepted(Long accepted) {
+        this.accepted = accepted;
+    }
+
+    public Long getCompleted() {
+        return this.completed;
+    }
+
+    public void setCompleted(Long completed) {
+        this.completed = completed;
+    }
+
+    public Long getPending() {
+        return this.pending;
+    }
+
+    public void setPending(Long pending) {
+        this.pending = pending;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/TeamTaskSummaryDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class TeamTaskSummaryDTO {
+    private long totalTasks;
+    private long completedTasks;
+    private long inProgressTasks;
+    private long overdueTasks;
+
+    public TeamTaskSummaryDTO(long totalTasks, long completedTasks, long inProgressTasks, long overdueTasks) {
+        this.totalTasks = totalTasks;
+        this.completedTasks = completedTasks;
+        this.inProgressTasks = inProgressTasks;
+        this.overdueTasks = overdueTasks;
+    }
+
+    public long getTotalTasks() {
+        return this.totalTasks;
+    }
+
+    public void setTotalTasks(long totalTasks) {
+        this.totalTasks = totalTasks;
+    }
+
+    public long getCompletedTasks() {
+        return this.completedTasks;
+    }
+
+    public void setCompletedTasks(long completedTasks) {
+        this.completedTasks = completedTasks;
+    }
+
+    public long getInProgressTasks() {
+        return this.inProgressTasks;
+    }
+
+    public void setInProgressTasks(long inProgressTasks) {
+        this.inProgressTasks = inProgressTasks;
+    }
+
+    public long getOverdueTasks() {
+        return this.overdueTasks;
+    }
+
+    public void setOverdueTasks(long overdueTasks) {
+        this.overdueTasks = overdueTasks;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/DailyReport.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.LocalDate;
+
+@Entity
+@Table(name="daily_reports")
+public class DailyReport {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable=false)
+    private LocalDate reportDate;
+    @ManyToOne
+    @JoinColumn(name="user_id")
+    private Users user;
+    @ManyToOne
+    @JoinColumn(name="project_id")
+    private Project project;
+    @Column(columnDefinition="TEXT")
+    private String modulesWorked;
+    @Column(columnDefinition="TEXT")
+    private String completedWork;
+    @Column(columnDefinition="TEXT")
+    private String inProgressWork;
+    @Column(columnDefinition="TEXT")
+    private String issues;
+    @Column(columnDefinition="TEXT")
+    private String nextDayPlan;
+    private String remarks;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public LocalDate getReportDate() {
+        return this.reportDate;
+    }
+
+    public void setReportDate(LocalDate reportDate) {
+        this.reportDate = reportDate;
+    }
+
+    public Users getUser() {
+        return this.user;
+    }
+
+    public void setUser(Users user) {
+        this.user = user;
+    }
+
+    public Project getProject() {
+        return this.project;
+    }
+
+    public void setProject(Project project) {
+        this.project = project;
+    }
+
+    public String getModulesWorked() {
+        return this.modulesWorked;
+    }
+
+    public void setModulesWorked(String modulesWorked) {
+        this.modulesWorked = modulesWorked;
+    }
+
+    public String getCompletedWork() {
+        return this.completedWork;
+    }
+
+    public void setCompletedWork(String completedWork) {
+        this.completedWork = completedWork;
+    }
+
+    public String getInProgressWork() {
+        return this.inProgressWork;
+    }
+
+    public void setInProgressWork(String inProgressWork) {
+        this.inProgressWork = inProgressWork;
+    }
+
+    public String getIssues() {
+        return this.issues;
+    }
+
+    public void setIssues(String issues) {
+        this.issues = issues;
+    }
+
+    public String getNextDayPlan() {
+        return this.nextDayPlan;
+    }
+
+    public void setNextDayPlan(String nextDayPlan) {
+        this.nextDayPlan = nextDayPlan;
+    }
+
+    public String getRemarks() {
+        return this.remarks;
+    }
+
+    public void setRemarks(String remarks) {
+        this.remarks = remarks;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Project.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.datatype.jsr310.deser.LocalDateTimeDeserializer;
+import com.sarg.CRM.Entity.CompanyServices;
+import com.sarg.CRM.Entity.Customer;
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.Lob;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.List;
+
+@Entity
+@Table(name="project")
+public class Project {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String pname;
+    @Lob
+    @Column(columnDefinition="TEXT")
+    private String description;
+    @Lob
+    @Column(columnDefinition="TEXT")
+    private String requirement;
+    @Lob
+    @Column(columnDefinition="TEXT")
+    private String modules;
+    private String finalBill;
+    private String receviedAmount;
+    private Double totalAmount;
+    private Double paidAmount = 0.0;
+    private String status = "PENDING";
+    private Double remaining = 0.0;
+    @ManyToOne
+    @JoinColumn(name="customer_id", referencedColumnName="customerId")
+    private Customer customer;
+    @ManyToOne
+    @JoinColumn(name="service_id", referencedColumnName="serviceid")
+    private CompanyServices companyService;
+    @Lob
+    @Column(length=0x100000)
+    private byte[] logo;
+    @ManyToOne
+    @JoinColumn(name="team_leader_id", referencedColumnName="id")
+    private Users leader;
+    @JsonDeserialize(using=LocalDateTimeDeserializer.class)
+    @JsonFormat(pattern="yyyy-MM-dd")
+    private LocalDateTime startDate;
+    @JsonDeserialize(using=LocalDateTimeDeserializer.class)
+    @JsonFormat(pattern="yyyy-MM-dd")
+    private LocalDateTime deadLineDate;
+    @Column(name="accepted_date")
+    private LocalDateTime acceptedDate;
+    @ManyToMany
+    @JoinTable(name="project_team_members", joinColumns={@JoinColumn(name="project_id")}, inverseJoinColumns={@JoinColumn(name="user_id")})
+    private List<Users> assignedTeamMembers;
+    @OneToMany(mappedBy="projectId")
+    private List<Task> projectTasks;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getPname() {
+        return this.pname;
+    }
+
+    public void setPname(String pname) {
+        this.pname = pname;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getRequirement() {
+        return this.requirement;
+    }
+
+    public void setRequirement(String requirement) {
+        this.requirement = requirement;
+    }
+
+    public String getModules() {
+        return this.modules;
+    }
+
+    public void setModules(String modules) {
+        this.modules = modules;
+    }
+
+    public String getFinalBill() {
+        return this.finalBill;
+    }
+
+    public void setFinalBill(String finalBill) {
+        this.finalBill = finalBill;
+    }
+
+    public String getReceviedAmount() {
+        return this.receviedAmount;
+    }
+
+    public void setReceviedAmount(String receviedAmount) {
+        this.receviedAmount = receviedAmount;
+    }
+
+    public Double getTotalAmount() {
+        return this.totalAmount;
+    }
+
+    public void setTotalAmount(Double totalAmount) {
+        this.totalAmount = totalAmount;
+    }
+
+    public Double getPaidAmount() {
+        return this.paidAmount;
+    }
+
+    public void setPaidAmount(Double paidAmount) {
+        this.paidAmount = paidAmount;
+    }
+
+    public Double getRemaining() {
+        return this.remaining;
+    }
+
+    public void setRemaining(Double remaining) {
+        this.remaining = remaining;
+    }
+
+    public Customer getCustomer() {
+        return this.customer;
+    }
+
+    public void setCustomer(Customer customer) {
+        this.customer = customer;
+    }
+
+    public CompanyServices getCompanyService() {
+        return this.companyService;
+    }
+
+    public void setCompanyService(CompanyServices companyService) {
+        this.companyService = companyService;
+    }
+
+    public byte[] getLogo() {
+        return this.logo;
+    }
+
+    public void setLogo(byte[] logo) {
+        this.logo = logo;
+    }
+
+    public Users getLeader() {
+        return this.leader;
+    }
+
+    public void setLeader(Users leader) {
+        this.leader = leader;
+    }
+
+    public LocalDateTime getStartDate() {
+        return this.startDate;
+    }
+
+    public void setStartDate(LocalDateTime startDate) {
+        this.startDate = startDate;
+    }
+
+    public LocalDateTime getDeadLineDate() {
+        return this.deadLineDate;
+    }
+
+    public void setDeadLineDate(LocalDateTime deadLineDate) {
+        this.deadLineDate = deadLineDate;
+    }
+
+    public List<Users> getAssignedTeamMembers() {
+        return this.assignedTeamMembers;
+    }
+
+    public void setAssignedTeamMembers(List<Users> assignedTeamMembers) {
+        this.assignedTeamMembers = assignedTeamMembers;
+    }
+
+    public List<Task> getProjectTasks() {
+        return this.projectTasks;
+    }
+
+    public void setProjectTasks(List<Task> projectTasks) {
+        this.projectTasks = projectTasks;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public LocalDateTime getAcceptedDate() {
+        return this.acceptedDate;
+    }
+
+    public void setAcceptedDate(LocalDateTime acceptedDate) {
+        this.acceptedDate = acceptedDate;
+    }
+
+    public String toString() {
+        return "Project{id=" + this.id + ", pname='" + this.pname + "', description='" + this.description + "', requirement='" + this.requirement + "', modules='" + this.modules + "', finalBill='" + this.finalBill + "', receviedAmount='" + this.receviedAmount + "', totalAmount=" + this.totalAmount + ", paidAmount=" + this.paidAmount + ", status='" + this.status + "', remaining=" + this.remaining + ", customer=" + String.valueOf(this.customer) + ", companyService=" + String.valueOf(this.companyService) + ", logo=" + Arrays.toString(this.logo) + ", leader=" + String.valueOf(this.leader) + ", startDate=" + String.valueOf(this.startDate) + ", deadLineDate=" + String.valueOf(this.deadLineDate) + ", assignedTeamMembers=" + String.valueOf(this.assignedTeamMembers) + ", projectTasks=" + String.valueOf(this.projectTasks) + "}";
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Task.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.Duration;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name="tasks")
+public class Task {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String title;
+    @Column(length=5000)
+    private String description;
+    private LocalDateTime assignedDate;
+    private LocalDateTime dueDate;
+    private String priority;
+    private String status = "PENDING";
+    @ManyToOne
+    @JoinColumn(name="assigned_to_id")
+    private Users assignedTo;
+    @ManyToOne(fetch=FetchType.LAZY)
+    @JoinColumn(name="project_id")
+    private Project projectId;
+    @Column(name="is_accepted")
+    private boolean isAccepted = false;
+    @ManyToOne
+    @JoinColumn(name="verified_by_user_id")
+    private Users verifiedBy;
+    @Column(name="accepted_on")
+    private LocalDateTime acceptedOn;
+    private Integer ratingByTL;
+    private String reviewByTL;
+    private Boolean verifiedByTL;
+    @Column(name="completed_on")
+    private LocalDateTime completedOn;
+    @Column(name="completion_delay")
+    private Integer delayInDays;
+    private Long workingHours;
+    private Integer estimatedHours;
+    private Integer actualHours;
+
+    public Long getWorkingHours() {
+        if (this.acceptedOn != null && this.completedOn != null) {
+            return Duration.between(this.acceptedOn.toLocalDate().atStartOfDay(), this.completedOn.toLocalDate().atStartOfDay()).toHours();
+        }
+        return null;
+    }
+
+    public void setWorkingHours(Long workingHours) {
+        this.workingHours = workingHours;
+    }
+
+    public boolean isCompleted() {
+        return "COMPLETED".equalsIgnoreCase(this.status) || "VERIFIED".equalsIgnoreCase(this.status);
+    }
+
+    public Users getVerifiedBy() {
+        return this.verifiedBy;
+    }
+
+    public void setVerifiedBy(Users verifiedBy) {
+        this.verifiedBy = verifiedBy;
+    }
+
+    public boolean isAccepted() {
+        return this.isAccepted;
+    }
+
+    public void setAccepted(boolean accepted) {
+        this.isAccepted = accepted;
+    }
+
+    public Integer getRatingByTL() {
+        return this.ratingByTL;
+    }
+
+    public void setRatingByTL(Integer ratingByTL) {
+        this.ratingByTL = ratingByTL;
+    }
+
+    public String getReviewByTL() {
+        return this.reviewByTL;
+    }
+
+    public void setReviewByTL(String reviewByTL) {
+        this.reviewByTL = reviewByTL;
+    }
+
+    public Boolean getVerifiedByTL() {
+        return this.verifiedByTL;
+    }
+
+    public void setVerifiedByTL(Boolean verifiedByTL) {
+        this.verifiedByTL = verifiedByTL;
+    }
+
+    public Integer getDelayInDays() {
+        return this.delayInDays;
+    }
+
+    public void setDelayInDays(Integer delayInDays) {
+        this.delayInDays = delayInDays;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public String getTitle() {
+        return this.title;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public LocalDateTime getAssignedDate() {
+        return this.assignedDate;
+    }
+
+    public LocalDateTime getDueDate() {
+        return this.dueDate;
+    }
+
+    public String getPriority() {
+        return this.priority;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public Users getAssignedTo() {
+        return this.assignedTo;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public void setAssignedDate(LocalDateTime assignedDate) {
+        this.assignedDate = assignedDate;
+    }
+
+    public void setDueDate(LocalDateTime dueDate) {
+        this.dueDate = dueDate;
+    }
+
+    public void setPriority(String priority) {
+        this.priority = priority;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public void setAssignedTo(Users assignedTo) {
+        this.assignedTo = assignedTo;
+    }
+
+    public Project getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Project projectId) {
+        this.projectId = projectId;
+    }
+
+    public LocalDateTime getAcceptedOn() {
+        return this.acceptedOn;
+    }
+
+    public void setAcceptedOn(LocalDateTime acceptedOn) {
+        this.acceptedOn = acceptedOn;
+    }
+
+    public LocalDateTime getCompletedOn() {
+        return this.completedOn;
+    }
+
+    public void setCompletedOn(LocalDateTime completedOn) {
+        this.completedOn = completedOn;
+    }
+
+    public Integer getEstimatedHours() {
+        return this.estimatedHours;
+    }
+
+    public void setEstimatedHours(Integer estimatedHours) {
+        this.estimatedHours = estimatedHours;
+    }
+
+    public Integer getActualHours() {
+        return this.actualHours;
+    }
+
+    public void setActualHours(Integer actualHours) {
+        this.actualHours = actualHours;
+    }
+
+    public String toString() {
+        return "Task{id=" + this.id + ", title='" + this.title + "', description='" + this.description + "', assignedDate=" + String.valueOf(this.assignedDate) + ", dueDate=" + String.valueOf(this.dueDate) + ", priority='" + this.priority + "', status='" + this.status + "', assignedTo=" + String.valueOf(this.assignedTo) + ", projectId=" + String.valueOf(this.projectId) + ", isAccepted=" + this.isAccepted + ", acceptedOn=" + String.valueOf(this.acceptedOn) + ", completedOn=" + String.valueOf(this.completedOn) + ", delayInDays=" + this.delayInDays + "}";
+    }
+}
+
+// ===== com/sarg/CRM/Repository/DailyReportRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.DailyReport;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface DailyReportRepository
+extends JpaRepository<DailyReport, Long> {
+    public List<DailyReport> findByUser_IdOrderByReportDateDesc(Long var1);
+
+    public List<DailyReport> findByUser_Id(Long var1);
+
+    @Modifying
+    @Query(value="UPDATE DailyReport dr SET dr.user = NULL WHERE dr.user.id = :userId")
+    public void detachUserFromDailyReports(@Param(value="userId") Long var1);
+
+    @Query(value="SELECT r FROM DailyReport r WHERE r.user.id = :userId AND r.reportDate = :date")
+    public List<DailyReport> findByUserAndDate(@Param(value="userId") Long var1, @Param(value="date") LocalDate var2);
+
+    @Query(value="SELECT r FROM DailyReport r WHERE r.reportDate = :date")
+    public List<DailyReport> findAllByDate(@Param(value="date") LocalDate var1);
+
+    @Query(value="SELECT r FROM DailyReport r WHERE r.user.id = :userId AND r.reportDate BETWEEN :startDate AND :endDate")
+    public List<DailyReport> findByUserAndMonth(@Param(value="userId") Long var1, @Param(value="startDate") LocalDate var2, @Param(value="endDate") LocalDate var3);
+}
+
+// ===== com/sarg/CRM/Repository/ProjectRepo.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Project;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface ProjectRepo
+extends JpaRepository<Project, Long> {
+}
+
+// ===== com/sarg/CRM/Repository/ProjectRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Project;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface ProjectRepository
+extends JpaRepository<Project, Integer> {
+    public List<Project> findByLeaderId(Long var1);
+
+    @Query(value="SELECT p FROM Project p WHERE p.pname = :pname")
+    public List<Project> findByProjectName(@Param(value="pname") String var1);
+
+    @Query(value="SELECT p FROM Project p WHERE p.id = :projectID")
+    public Project findByProjectId(@Param(value="projectID") Long var1);
+
+    @Query(value="SELECT SUM(p.finalBill) FROM Project p WHERE p.customer.customerId = :customerId")
+    public Double sumFinalBillsByCustomerId(@Param(value="customerId") Long var1);
+
+    @Query(value="SELECT p FROM Project p WHERE p.finalBill > p.receviedAmount")
+    public List<Project> findProjectsWithPendingPayment();
+
+    public List<Project> findByCustomer_CustomerId(Long var1);
+
+    @Query(value="SELECT * FROM project WHERE CAST(recevied_amount AS DECIMAL) = CAST(final_bill AS DECIMAL) AND start_date IS NOT NULL ORDER BY YEAR(start_date) DESC, MONTH(start_date) DESC, start_date DESC", nativeQuery=true)
+    public List<Project> findAllFullyPaidProjectsOrderedByMonth();
+
+    @Query(value="SELECT * FROM project WHERE CAST(recevied_amount AS DECIMAL) < CAST(final_bill AS DECIMAL) AND start_date IS NOT NULL ORDER BY YEAR(start_date) DESC, MONTH(start_date) DESC, start_date DESC", nativeQuery=true)
+    public List<Project> findAllRemainingPaymentProjectsOrderedByMonth();
+
+    @Query(value="SELECT p.id, p.pname, p.final_bill, p.recevied_amount, c.owner_full_name,c.customer_id FROM project p JOIN customer c ON p.customer_id = c.customer_id WHERE CAST(p.recevied_amount AS DECIMAL(10,2)) < CAST(p.final_bill AS DECIMAL(10,2))", nativeQuery=true)
+    public List<Object[]> findProjectsWithPartialPayment();
+
+    @Query(value="SELECT * FROM project WHERE customer_id = :customerId AND CAST(recevied_amount AS DECIMAL(10,2)) < CAST(final_bill AS DECIMAL(10,2))", nativeQuery=true)
+    public List<Project> findCustomerProjectsWithPartialPayment(@Param(value="customerId") Long var1);
+
+    public long count();
+
+    public long countByStatus(String var1);
+
+    @Query(value="SELECT COUNT(p) FROM Project p WHERE p.leader.id = :leaderId")
+    public long countByLeaderId(@Param(value="leaderId") Long var1);
+
+    @Query(value="SELECT COUNT(p) FROM Project p JOIN p.assignedTeamMembers u WHERE u.id = :employeeId")
+    public long countByAssignedEmployee(@Param(value="employeeId") Long var1);
+
+    public Project findByPname(String var1);
+
+    public List<Project> findByLeader_Id(Long var1);
+
+    @Query(value="SELECT p.leader.id, COUNT(p), SUM(CASE WHEN p.status = 'ACCEPTED' THEN 1 ELSE 0 END), SUM(CASE WHEN p.status = 'COMPLETED' THEN 1 ELSE 0 END), SUM(CASE WHEN p.status = 'PENDING' THEN 1 ELSE 0 END) FROM Project p WHERE p.leader.id = :leaderId GROUP BY p.leader.id")
+    public List<Object[]> getProjectStatsByLeaderId(@Param(value="leaderId") Long var1);
+
+    public List<Project> findByLeaderIdAndStatusNot(Long var1, String var2);
+
+    @Query(value="SELECT p FROM Project p WHERE p.leader.id = :teamLeaderId AND p.deadLineDate IS NOT NULL AND p.deadLineDate > CURRENT_DATE AND p.status <> 'COMPLETED' ORDER BY p.deadLineDate ASC")
+    public List<Project> findAllUpcomingProjectsByTeamLeader(@Param(value="teamLeaderId") Long var1);
+
+    @Query(value="SELECT COUNT(DISTINCT p) FROM Project p WHERE p.leader IS NOT NULL")
+    public long countDistinctByLeaderIsNotNull();
+
+    @Query(value="SELECT COUNT(m) FROM Project p JOIN p.assignedTeamMembers m")
+    public long countTotalAssignedEmployees();
+
+    public List<Project> findByDeadLineDate(LocalDate var1);
+}
+
+// ===== com/sarg/CRM/Repository/TaskRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Task;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface TaskRepository
+extends JpaRepository<Task, Long> {
+    public List<Task> findByAssignedToId(Long var1);
+
+    @Query(value="SELECT t FROM Task t WHERE t.projectId.id = :projectId AND t.assignedTo.id = :assignedToId")
+    public List<Task> findByProjectIdAndAssignedToId(Long var1, Long var2);
+
+    public List<Task> findByProjectId_Id(Long var1);
+
+    public List<Task> findByAssignedTo_Id(Long var1);
+
+    public List<Task> findByAssignedTo_IdAndAssignedDate(Long var1, LocalDate var2);
+
+    public List<Task> findAllByAssignedTo_Id(Long var1);
+
+    @Query(value="    SELECT COUNT(t.id) AS totalTasks,\n           SUM(CASE WHEN t.status = 'VERIFIED' THEN 1 ELSE 0 END) AS completedTasks,\n           SUM(CASE WHEN t.status = 'ACCEPTED' THEN 1 ELSE 0 END) AS inProgressTasks,\n           SUM(CASE WHEN t.status != 'VERIFIED' AND t.dueDate < CURRENT_DATE THEN 1 ELSE 0 END) AS overdueTasks\n    FROM Task t\n    WHERE t.projectId.leader.id = :teamLeaderId\n")
+    public Object getTaskSummaryByTeamLeader(@Param(value="teamLeaderId") Long var1);
+
+    @Query(value="SELECT t FROM Task t JOIN FETCH t.projectId p JOIN FETCH t.assignedTo u WHERE p.leader.id = :teamLeaderId AND t.status <> 'COMPLETED' AND t.dueDate >= CURRENT_DATE")
+    public List<Task> findActiveUpcomingTasksByTeamLeader(@Param(value="teamLeaderId") Long var1);
+
+    @Query(value="SELECT t FROM Task t WHERE t.assignedTo.id = :userId AND t.projectId.id = :projectId")
+    public List<Task> findByAssignedToIdAndProjectId(@Param(value="userId") Long var1, @Param(value="projectId") Long var2);
+
+    @Query(value="SELECT t FROM Task t WHERE t.assignedTo.id = :userId AND (:projectId IS NULL OR t.projectId.id = :projectId)")
+    public List<Task> findTasksByUserAndOptionalProject(@Param(value="userId") Long var1, @Param(value="projectId") Long var2);
+}
+
+// ===== com/sarg/CRM/Service/DailyReportServices.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.DailyReportDTO;
+import com.sarg.CRM.Entity.DailyReport;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.DailyReportRepository;
+import com.sarg.CRM.Repository.ProjectRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.NotificationService;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class DailyReportServices {
+    @Autowired
+    private DailyReportRepository dailyReportRepository;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private ProjectRepository projectRepository;
+    @Autowired
+    private NotificationService notificationService;
+
+    public void saveReport(DailyReportDTO dto) {
+        Users user = (Users)this.userRepo.findById(dto.getUserId()).orElseThrow(() -> new RuntimeException("User not found"));
+        Project project = null;
+        if (dto.getProjectId() != null) {
+            project = (Project)this.projectRepository.findById(Math.toIntExact(dto.getProjectId())).orElseThrow(() -> new RuntimeException("Project not found with id: " + dto.getProjectId()));
+        } else if (dto.getProjectName() != null && !dto.getProjectName().isBlank() && (project = this.projectRepository.findByPname(dto.getProjectName())) == null) {
+            throw new RuntimeException("Project not found with name: " + dto.getProjectName());
+        }
+        DailyReport report = new DailyReport();
+        report.setUser(user);
+        report.setProject(project);
+        report.setReportDate(dto.getDate());
+        report.setModulesWorked(dto.getModulesWorked());
+        report.setCompletedWork(dto.getCompletedWork());
+        report.setInProgressWork(dto.getInProgressWork());
+        report.setIssues(dto.getIssues());
+        report.setNextDayPlan(dto.getNextDayPlan());
+        report.setRemarks(dto.getRemarks());
+        this.dailyReportRepository.save(report);
+        if (project != null && project.getLeader() != null) {
+            this.notificationService.sendNotification(project.getLeader().getId(), project, "Daily report submitted by " + user.getFirstname() + " " + user.getLastname(), NotificationType.DAILY_REPORT_SUBMITTED);
+        }
+    }
+
+    public List<DailyReportDTO> getReportsByUserId(Long userId) {
+        List<DailyReport> reports = this.dailyReportRepository.findByUser_IdOrderByReportDateDesc(userId);
+        return reports.stream().map(report -> {
+            DailyReportDTO dto = new DailyReportDTO();
+            dto.setUserId(report.getUser().getId());
+            dto.setUserName(report.getUser().getFirstname());
+            if (report.getProject() != null) {
+                dto.setProjectName(report.getProject().getPname());
+            } else {
+                dto.setProjectName("No Project Assigned");
+            }
+            dto.setDate(report.getReportDate());
+            dto.setModulesWorked(report.getModulesWorked());
+            dto.setCompletedWork(report.getCompletedWork());
+            dto.setInProgressWork(report.getInProgressWork());
+            dto.setIssues(report.getIssues());
+            dto.setNextDayPlan(report.getNextDayPlan());
+            dto.setRemarks(report.getRemarks());
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    public List<DailyReportDTO> getReportsByUserAndDate(Long userId, LocalDate date) {
+        List<DailyReport> reports = this.dailyReportRepository.findByUserAndDate(userId, date);
+        return reports.stream().map(report -> {
+            DailyReportDTO dto = new DailyReportDTO();
+            dto.setId(report.getId());
+            if (report.getUser() != null) {
+                dto.setUserId(report.getUser().getId());
+                dto.setUserName(report.getUser().getFirstname() + " " + report.getUser().getLastname());
+            }
+            if (report.getProject() != null) {
+                dto.setProjectName(report.getProject().getPname());
+            } else {
+                dto.setProjectName("Not Assigned");
+            }
+            dto.setDate(report.getReportDate());
+            dto.setModulesWorked(report.getModulesWorked());
+            dto.setCompletedWork(report.getCompletedWork());
+            dto.setInProgressWork(report.getInProgressWork());
+            dto.setIssues(report.getIssues());
+            dto.setNextDayPlan(report.getNextDayPlan());
+            dto.setRemarks(report.getRemarks());
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    public List<DailyReportDTO> getAllReportsByDate(LocalDate date) {
+        List<DailyReport> reports = this.dailyReportRepository.findAllByDate(date);
+        return reports.stream().map(report -> {
+            DailyReportDTO dto = new DailyReportDTO();
+            dto.setId(report.getId());
+            if (report.getUser() != null) {
+                dto.setUserId(report.getUser().getId());
+                dto.setUserName(report.getUser().getFirstname() + " " + report.getUser().getLastname());
+            }
+            if (report.getProject() != null) {
+                dto.setProjectName(report.getProject().getPname());
+            } else {
+                dto.setProjectName("Not Assigned");
+            }
+            dto.setDate(report.getReportDate());
+            dto.setModulesWorked(report.getModulesWorked());
+            dto.setCompletedWork(report.getCompletedWork());
+            dto.setInProgressWork(report.getInProgressWork());
+            dto.setIssues(report.getIssues());
+            dto.setNextDayPlan(report.getNextDayPlan());
+            dto.setRemarks(report.getRemarks());
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    public List<DailyReportDTO> getReportsByUserAndMonth(Long userId, int year, int month) {
+        LocalDate startDate = LocalDate.of(year, month, 1);
+        LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
+        List<DailyReport> reports = this.dailyReportRepository.findByUserAndMonth(userId, startDate, endDate);
+        return reports.stream().map(report -> {
+            DailyReportDTO dto = new DailyReportDTO();
+            dto.setId(report.getId());
+            dto.setUserId(report.getUser().getId());
+            dto.setUserName(report.getUser().getFirstname() + " " + report.getUser().getLastname());
+            dto.setProjectName(report.getProject().getPname());
+            dto.setDate(report.getReportDate());
+            dto.setModulesWorked(report.getModulesWorked());
+            dto.setCompletedWork(report.getCompletedWork());
+            dto.setInProgressWork(report.getInProgressWork());
+            dto.setIssues(report.getIssues());
+            dto.setNextDayPlan(report.getNextDayPlan());
+            dto.setRemarks(report.getRemarks());
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    public DailyReportDTO getDailyReportById(Long id) {
+        DailyReport report = (DailyReport)this.dailyReportRepository.findById(id).orElseThrow(() -> new RuntimeException("DailyReport not found with id: " + id));
+        DailyReportDTO dto = new DailyReportDTO();
+        dto.setId(report.getId());
+        if (report.getUser() != null) {
+            dto.setUserId(report.getUser().getId());
+            dto.setUserName(report.getUser().getFirstname());
+        }
+        if (report.getProject() != null) {
+            dto.setProjectId(report.getProject().getId());
+            dto.setProjectName(report.getProject().getPname());
+        }
+        dto.setModulesWorked(report.getModulesWorked());
+        dto.setCompletedWork(report.getCompletedWork());
+        dto.setInProgressWork(report.getInProgressWork());
+        dto.setIssues(report.getIssues());
+        dto.setNextDayPlan(report.getNextDayPlan());
+        dto.setRemarks(report.getRemarks());
+        return dto;
+    }
+}
+
+// ===== com/sarg/CRM/Service/ProjectService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.FullyPaidProjectDTO;
+import com.sarg.CRM.DTO.NotificationDto;
+import com.sarg.CRM.DTO.ProjectDeadlineDTO;
+import com.sarg.CRM.DTO.ProjectDto;
+import com.sarg.CRM.DTO.ProjectSummaryDTO;
+import com.sarg.CRM.DTO.RoleDistributionDTO;
+import com.sarg.CRM.DTO.TaskDto;
+import com.sarg.CRM.DTO.TeamLeaderProjectStatsDTO;
+import com.sarg.CRM.Entity.CompanyServices;
+import com.sarg.CRM.Entity.Customer;
+import com.sarg.CRM.Entity.Notification;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.CustomerRepo;
+import com.sarg.CRM.Repository.NotificationRepository;
+import com.sarg.CRM.Repository.ProjectRepository;
+import com.sarg.CRM.Repository.ServicesRepository;
+import com.sarg.CRM.Repository.TaskRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.NotificationService;
+import jakarta.transaction.Transactional;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class ProjectService {
+    @Autowired
+    private ServicesRepository companyServiceRepo;
+    @Autowired
+    private ProjectRepository projectRepo;
+    @Autowired
+    CustomerRepo customerRepo;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private TaskRepository taskRepository;
+    @Autowired
+    private NotificationRepository notificationRepository;
+    @Autowired
+    private NotificationService notificationService;
+
+    public ProjectDto mapToDto(Project project) {
+        Object object;
+        ProjectDto projectDto = new ProjectDto();
+        projectDto.setProjectId(project.getId());
+        projectDto.setPname(project.getPname());
+        projectDto.setDescription(project.getDescription());
+        projectDto.setRequirement(project.getRequirement());
+        projectDto.setModules(project.getModules());
+        projectDto.setFinalBill(project.getFinalBill());
+        projectDto.setReceviedAmount(project.getReceviedAmount());
+        projectDto.setTotalAmount(project.getTotalAmount());
+        projectDto.setPaidAmount(project.getPaidAmount());
+        projectDto.setRemaining(project.getRemaining());
+        projectDto.setStartDate(project.getStartDate());
+        projectDto.setDeadLineDate(project.getDeadLineDate());
+        projectDto.setStatus(project.getStatus());
+        if (project.getCustomer() != null) {
+            projectDto.setCustomerId(project.getCustomer().getCustomerId());
+        }
+        if (project.getCompanyService() != null) {
+            projectDto.setCompanyServiceId(project.getCompanyService().getServiceid());
+        }
+        if (project.getLeader() != null) {
+            object = project.getLeader();
+            projectDto.setLeaderId(((Users)object).getId());
+            projectDto.setLeaderName(((Users)object).getFirstname() + " " + ((Users)object).getLastname());
+            projectDto.setLeaderEmail(((Users)object).getEmail());
+            projectDto.setLeaderRole(String.valueOf(((Users)object).getRoles()));
+        }
+        if ((object = project.getAssignedTeamMembers()) != null && !object.isEmpty()) {
+            projectDto.setMemberProfiles(object.stream().map(users -> {
+                ProjectDto.MemberProfile memberProfile = new ProjectDto.MemberProfile();
+                memberProfile.setId(users.getId());
+                memberProfile.setFirstName(users.getFirstname());
+                memberProfile.setLastName(users.getLastname());
+                memberProfile.setEmail(users.getEmail());
+                return memberProfile;
+            }).collect(Collectors.toList()));
+        }
+        List<Task> list = this.taskRepository.findByProjectId_Id(project.getId());
+        long l = list.size();
+        long l2 = list.stream().filter(task -> "COMPLETED".equalsIgnoreCase(task.getStatus())).count();
+        long l3 = l - l2;
+        projectDto.setTotalTasks(l);
+        projectDto.setCompletedTasks(l2);
+        projectDto.setPendingTasks(l3);
+        return projectDto;
+    }
+
+    @Transactional
+    public ProjectDto createAndAssignProjectToLeader(ProjectDto projectDto) {
+        if (projectDto.getLeaderId() == null) {
+            throw new IllegalArgumentException("Leader ID cannot be null");
+        }
+        Users users = (Users)this.userRepo.findById(projectDto.getLeaderId()).orElseThrow(() -> new RuntimeException("Team Leader not found with ID: " + projectDto.getLeaderId()));
+        Customer customer = projectDto.getCustomerId() == null ? null : (Customer)this.customerRepo.findById(projectDto.getCustomerId()).orElseThrow(() -> new RuntimeException("Customer not found with ID: " + projectDto.getCustomerId()));
+        CompanyServices companyServices = projectDto.getCompanyServiceId() == null ? null : (CompanyServices)this.companyServiceRepo.findById(projectDto.getCompanyServiceId()).orElseThrow(() -> new RuntimeException("Company service not found with ID: " + projectDto.getCompanyServiceId()));
+        Project project = new Project();
+        project.setPname(projectDto.getPname());
+        project.setDescription(projectDto.getDescription());
+        project.setRequirement(projectDto.getRequirement());
+        project.setModules(projectDto.getModules());
+        project.setFinalBill(projectDto.getFinalBill());
+        project.setReceviedAmount(projectDto.getReceviedAmount());
+        project.setTotalAmount(projectDto.getTotalAmount() == null ? 0.0 : projectDto.getTotalAmount());
+        project.setPaidAmount(projectDto.getPaidAmount() == null ? 0.0 : projectDto.getPaidAmount());
+        project.setRemaining(projectDto.getRemaining() == null ? 0.0 : projectDto.getRemaining());
+        if (projectDto.getStartDate() != null) {
+            project.setStartDate(projectDto.getStartDate());
+        }
+        if (projectDto.getDeadLineDate() != null) {
+            project.setDeadLineDate(projectDto.getDeadLineDate());
+        }
+        project.setLeader(users);
+        if (customer != null) {
+            project.setCustomer(customer);
+        }
+        if (companyServices != null) {
+            project.setCompanyService(companyServices);
+        }
+        project.setStatus("PENDING");
+        this.projectRepo.save(project);
+        if (customer != null) {
+            Double d = this.projectRepo.sumFinalBillsByCustomerId(customer.getCustomerId());
+            customer.setTotalPayment(d != null ? d : 0.0);
+            this.customerRepo.save(customer);
+        }
+        this.notificationService.sendNotification(users.getId(), project, "\ud83d\udccc New project assigned: " + project.getPname(), NotificationType.PROJECT_ASSIGNED);
+        return this.mapToDto(project);
+    }
+
+    @Transactional
+    public void assignTeamMembers(Long l, List<Long> list) {
+        Project project = (Project)this.projectRepo.findById(Math.toIntExact(l)).orElseThrow(() -> new RuntimeException("Project not found"));
+        List<Users> list2 = project.getAssignedTeamMembers();
+        for (Users users : this.userRepo.findAllByIdIn(list)) {
+            if (list2.contains(users)) continue;
+            list2.add(users);
+            this.notificationService.sendNotification(users.getId(), project, "\ud83d\udc65 You have been added to project: " + project.getPname(), NotificationType.TEAM_MEMBER_ASSIGNED);
+        }
+        project.setAssignedTeamMembers(list2);
+        this.projectRepo.save(project);
+    }
+
+    @Transactional
+    public void removeTeamMembers(Long l, List<Long> list) {
+        Project project = (Project)this.projectRepo.findById(Math.toIntExact(l)).orElseThrow(() -> new RuntimeException("Project not found"));
+        ArrayList<Users> arrayList = new ArrayList<Users>(project.getAssignedTeamMembers());
+        arrayList.removeIf(users -> list.contains(users.getId()));
+        for (Long l2 : list) {
+            this.notificationService.sendNotification(l2, project, "\u274c You have been removed from project: " + project.getPname(), NotificationType.TEAM_MEMBER_REMOVED);
+        }
+        project.setAssignedTeamMembers(arrayList);
+        this.projectRepo.save(project);
+    }
+
+    public List<ProjectSummaryDTO> getListOfProjects() {
+        return this.projectRepo.findAll().stream().map(project -> {
+            ProjectSummaryDTO projectSummaryDTO = new ProjectSummaryDTO();
+            projectSummaryDTO.setProjectId(project.getId());
+            projectSummaryDTO.setPname(project.getPname());
+            projectSummaryDTO.setDescription(project.getDescription());
+            projectSummaryDTO.setModules(project.getModules());
+            if (project.getLeader() != null) {
+                String string = project.getLeader().getFirstname() + " " + project.getLeader().getLastname();
+                projectSummaryDTO.setTeamLeadName(string);
+            } else {
+                projectSummaryDTO.setTeamLeadName("Not Assigned");
+            }
+            if (project.getAssignedTeamMembers() != null) {
+                projectSummaryDTO.setTotalMembers(project.getAssignedTeamMembers().size());
+            } else {
+                projectSummaryDTO.setTotalMembers(0);
+            }
+            projectSummaryDTO.setStartDate(project.getStartDate());
+            projectSummaryDTO.setDeadline(project.getDeadLineDate());
+            projectSummaryDTO.setStatus(project.getStatus());
+            return projectSummaryDTO;
+        }).collect(Collectors.toList());
+    }
+
+    public Project getById(Long l) {
+        return this.projectRepo.findByProjectId(l);
+    }
+
+    public void addRemainingFieldProject(Project project) {
+        this.projectRepo.save(project);
+    }
+
+    public List<Project> findProjectsWithPendingPayment() {
+        return this.projectRepo.findProjectsWithPendingPayment();
+    }
+
+    public Map<String, Object> getProjectListOFCompletePayment() {
+        List<Project> list = this.projectRepo.findAllFullyPaidProjectsOrderedByMonth();
+        double d = 0.0;
+        ArrayList<FullyPaidProjectDTO> arrayList = new ArrayList<FullyPaidProjectDTO>();
+        for (Project project : list) {
+            if (project.getReceviedAmount() != null) {
+                d += Double.parseDouble(project.getReceviedAmount());
+            }
+            FullyPaidProjectDTO fullyPaidProjectDTO = new FullyPaidProjectDTO(project.getPname(), project.getFinalBill(), project.getCustomer() != null ? project.getCustomer().getOwnerFullName() : "Unknown", project.getReceviedAmount());
+            arrayList.add(fullyPaidProjectDTO);
+        }
+        HashMap hashMap = new HashMap();
+        hashMap.put("projects", arrayList);
+        hashMap.put("totalPayment", d);
+        return hashMap;
+    }
+
+    public List<Project> findAllRemainingPaymentProjectsOrderedByMonth() {
+        return this.projectRepo.findAllRemainingPaymentProjectsOrderedByMonth();
+    }
+
+    @Transactional
+    public List<NotificationDto> acceptProject(Long l, Long l2) {
+        Project project = (Project)this.projectRepo.findById(Math.toIntExact(l)).orElseThrow(() -> new RuntimeException("\u274c Project not found"));
+        if (project.getLeader() != null && project.getLeader().getId().equals(l2)) {
+            project.setStatus("ACCEPTED");
+            project.setAcceptedDate(LocalDateTime.now());
+            this.projectRepo.save(project);
+            String string = project.getLeader().getFirstname();
+            String string2 = project.getAcceptedDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm"));
+            List<Users> list = this.userRepo.findAllByRoles_Name("ProjectManager");
+            ArrayList<NotificationDto> arrayList = new ArrayList<NotificationDto>();
+            for (Users users : list) {
+                Notification notification = this.notificationService.sendNotification(users.getId(), project, "\u2705 Project '" + project.getPname() + "' has been accepted by Team Leader " + string + " on " + string2, NotificationType.PROJECT_ACCEPTED);
+                NotificationDto notificationDto = new NotificationDto();
+                notificationDto.setId(notification.getId());
+                notificationDto.setMessage(notification.getMessage());
+                notificationDto.setCreatedAt(notification.getCreatedAt());
+                notificationDto.setProjectId(project.getId());
+                notificationDto.setProjectName(project.getPname());
+                notificationDto.setType(notification.getType().name());
+                notificationDto.setReadStatus(notification.isReadStatus());
+                arrayList.add(notificationDto);
+            }
+            return arrayList;
+        }
+        throw new RuntimeException("\u274c Unauthorized: Not your project");
+    }
+
+    @Transactional
+    public void completeProject(Long l, Long l2) {
+        Project project = (Project)this.projectRepo.findById(Math.toIntExact(l)).orElseThrow(() -> new RuntimeException("\u274c Project not found"));
+        if (project.getLeader() == null || !project.getLeader().getId().equals(l2)) {
+            throw new RuntimeException("\u274c Unauthorized: This is not your project.");
+        }
+        if (!"ACCEPTED".equalsIgnoreCase(project.getStatus())) {
+            throw new RuntimeException("\u26a0\ufe0f Project must be ACCEPTED before completing.");
+        }
+        project.setStatus("COMPLETED");
+        project.setDeadLineDate(LocalDateTime.now());
+        this.projectRepo.save(project);
+        for (Users users : this.userRepo.findAllByRoleIn(List.of("Admin", "ProjectManager", "Employee", "HR"))) {
+            Notification notification = new Notification();
+            notification.setRecipient(users);
+            notification.setProject(project);
+            notification.setMessage("\ud83c\udf89 Congratulations! Project '" + project.getPname() + "' has been successfully completed.");
+            notification.setType(NotificationType.PROJECT_COMPLETED);
+            notification.setCreatedAt(LocalDateTime.now());
+            notification.setReadStatus(false);
+            this.notificationRepository.save(notification);
+        }
+    }
+
+    public List<ProjectDto> getFullProjectSummaryForHR() {
+        List list = this.projectRepo.findAll();
+        return list.stream().map(project -> {
+            ProjectDto projectDto = this.mapToDto((Project)project);
+            projectDto.setStatus(project.getStatus());
+            if (project.getLeader() != null) {
+                projectDto.setLeaderName(project.getLeader().getFirstname() + " " + project.getLeader().getLastname());
+                projectDto.setLeaderEmail(project.getLeader().getEmail());
+            }
+            List<Users> list = project.getAssignedTeamMembers();
+            projectDto.setMemberProfiles(list.stream().map(users -> new ProjectDto.MemberProfile(users.getId(), users.getFirstname(), users.getLastname(), users.getEmail())).collect(Collectors.toList()));
+            List<Task> list2 = this.taskRepository.findByProjectId_Id(project.getId());
+            long l = list2.size();
+            long l2 = list2.stream().filter(task -> "COMPLETED".equals(task.getStatus())).count();
+            long l3 = l - l2;
+            projectDto.setTotalTasks(l);
+            projectDto.setCompletedTasks(l2);
+            projectDto.setPendingTasks(l3);
+            return projectDto;
+        }).collect(Collectors.toList());
+    }
+
+    public Map<String, Object> getProjectStats(Long l, Long l2) {
+        HashMap<String, Object> hashMap = new HashMap<String, Object>();
+        long l3 = this.projectRepo.count();
+        long l4 = this.projectRepo.countByStatus("ACCEPTED");
+        long l5 = l4 + this.projectRepo.countByStatus("ACTIVE");
+        long l6 = this.projectRepo.countByStatus("COMPLETED");
+        hashMap.put("totalProjects", l3);
+        hashMap.put("acceptedProjects", l4);
+        hashMap.put("activeProjects", l5);
+        hashMap.put("completedProjects", l6);
+        if (l != null) {
+            hashMap.put("teamLeaderProjects", this.projectRepo.countByLeaderId(l));
+        } else {
+            hashMap.put("teamLeaderProjects", this.projectRepo.countDistinctByLeaderIsNotNull());
+        }
+        if (l2 != null) {
+            hashMap.put("employeeProjects", this.projectRepo.countByAssignedEmployee(l2));
+        } else {
+            hashMap.put("employeeProjects", this.projectRepo.countTotalAssignedEmployees());
+        }
+        return hashMap;
+    }
+
+    public ProjectDto getProjectDetailsById(Long l2) {
+        Project project = (Project)this.projectRepo.findById(Math.toIntExact(l2)).orElseThrow(() -> new RuntimeException("Project not found"));
+        ProjectDto projectDto = new ProjectDto();
+        projectDto.setProjectId(project.getId());
+        projectDto.setPname(project.getPname());
+        projectDto.setDescription(project.getDescription());
+        projectDto.setModules(project.getModules());
+        projectDto.setRequirement(project.getRequirement());
+        projectDto.setFinalBill(project.getFinalBill());
+        projectDto.setReceviedAmount(project.getReceviedAmount());
+        if (project.getStartDate() != null) {
+            projectDto.setStartDate(project.getStartDate());
+        }
+        if (project.getDeadLineDate() != null) {
+            projectDto.setDeadLineDate(project.getDeadLineDate());
+        }
+        projectDto.setStatus(project.getStatus());
+        projectDto.setTotalAmount(project.getTotalAmount());
+        projectDto.setPaidAmount(project.getPaidAmount());
+        projectDto.setRemaining(project.getRemaining());
+        Users users2 = project.getLeader();
+        if (users2 != null) {
+            projectDto.setLeaderId(users2.getId());
+            projectDto.setLeaderName(users2.getFirstname() + " " + users2.getLastname());
+            projectDto.setLeaderEmail(users2.getEmail());
+            projectDto.setLeaderRole(users2.getRoles().stream().findFirst().map(Role::getName).orElse("UNKNOWN"));
+        }
+        List<Users> list2 = project.getAssignedTeamMembers();
+        List<ProjectDto.MemberProfile> list3 = list2.stream().map(users -> new ProjectDto.MemberProfile(users.getId(), users.getFirstname(), users.getLastname(), users.getEmail())).toList();
+        projectDto.setMemberProfiles(list3);
+        List<Task> list4 = project.getProjectTasks();
+        projectDto.setTotalTasks(list4.size());
+        projectDto.setCompletedTasks(list4.stream().filter(Task::isCompleted).count());
+        projectDto.setPendingTasks(list4.stream().filter(task -> !task.isCompleted()).count());
+        HashMap<Long, TaskDto> hashMap = new HashMap<Long, TaskDto>();
+        list4.stream().filter(task -> task.getAssignedTo() != null).collect(Collectors.groupingBy(task -> task.getAssignedTo().getId())).forEach((l, list) -> list.stream().sorted(Comparator.comparing(Task::getDueDate, Comparator.nullsLast(Comparator.reverseOrder()))).findFirst().ifPresent(task -> {
+            Object object;
+            TaskDto taskDto = new TaskDto();
+            taskDto.setId(task.getId());
+            taskDto.setTitle(task.getTitle());
+            taskDto.setDescription(task.getDescription());
+            if (task.getAssignedDate() != null) {
+                taskDto.setAssignedDate(LocalDate.from(task.getAssignedDate()));
+            }
+            if (task.getDueDate() != null) {
+                taskDto.setDueDate(LocalDate.from(task.getDueDate()));
+            }
+            taskDto.setPriority(task.getPriority());
+            taskDto.setStatus(task.getStatus());
+            taskDto.setAccepted(task.isAccepted());
+            taskDto.setCompleted(task.isCompleted());
+            if (task.getCompletedOn() != null) {
+                object = task.getCompletedOn();
+                if (object instanceof LocalDate) {
+                    taskDto.setCompletedOn(((LocalDate)object).atStartOfDay());
+                } else if (object instanceof LocalDateTime) {
+                    taskDto.setCompletedOn((LocalDateTime)object);
+                } else if (object instanceof Date) {
+                    taskDto.setCompletedOn(((Date)object).toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime());
+                }
+            }
+            taskDto.setDelayInDays(task.getDelayInDays());
+            if (task.getAssignedTo() != null) {
+                taskDto.setAssignedToId(task.getAssignedTo().getId());
+                taskDto.setAssignedToName(task.getAssignedTo().getFirstname() + " " + task.getAssignedTo().getLastname());
+            }
+            taskDto.setProjectId(project.getId());
+            taskDto.setProjectName(project.getPname());
+            object = task.isCompleted() && taskDto.getCompletedOn() != null && taskDto.getDueDate() != null && !taskDto.getCompletedOn().isAfter(taskDto.getDueDate().atStartOfDay()) ? "Completed on Time" : (task.isCompleted() ? "Completed Late" : "Pending");
+            taskDto.setBadgeStatus((String)object);
+            hashMap.put((Long)l, taskDto);
+        }));
+        projectDto.setLatestTask(hashMap);
+        Map<String, Long> map = list2.stream().filter(users -> users.getDesignation() != null).collect(Collectors.groupingBy(Users::getDesignation, Collectors.counting()));
+        long l3 = list2.size();
+        List<RoleDistributionDTO> list5 = map.entrySet().stream().map(entry -> new RoleDistributionDTO((String)entry.getKey(), (Long)entry.getValue(), (double)((Long)entry.getValue()).longValue() * 100.0 / (double)l3)).toList();
+        projectDto.setRoleDistributionChart(list5);
+        return projectDto;
+    }
+
+    public List<ProjectSummaryDTO> getProjectsByLeaderId(Long l) {
+        List<Project> list = this.projectRepo.findByLeader_Id(l);
+        return list.stream().map(project -> {
+            ProjectSummaryDTO projectSummaryDTO = new ProjectSummaryDTO();
+            projectSummaryDTO.setProjectId(project.getId());
+            projectSummaryDTO.setPname(project.getPname());
+            projectSummaryDTO.setDescription(project.getDescription());
+            projectSummaryDTO.setModules(project.getModules());
+            if (project.getLeader() != null) {
+                String string = project.getLeader().getFirstname() + " " + project.getLeader().getLastname();
+                projectSummaryDTO.setTeamLeadName(string);
+            } else {
+                projectSummaryDTO.setTeamLeadName("Not Assigned");
+            }
+            projectSummaryDTO.setTotalMembers(project.getAssignedTeamMembers() != null ? project.getAssignedTeamMembers().size() : 0);
+            projectSummaryDTO.setStartDate(project.getStartDate());
+            projectSummaryDTO.setDeadline(project.getDeadLineDate());
+            projectSummaryDTO.setStatus(project.getStatus());
+            return projectSummaryDTO;
+        }).collect(Collectors.toList());
+    }
+
+    public TeamLeaderProjectStatsDTO getStatsByTeamLeaderId(Long l) {
+        Users users = (Users)this.userRepo.findById(l).orElseThrow(() -> new RuntimeException("Team Leader not found"));
+        List<Object[]> list = this.projectRepo.getProjectStatsByLeaderId(l);
+        Long l2 = 0L;
+        Long l3 = 0L;
+        Long l4 = 0L;
+        Long l5 = 0L;
+        if (!list.isEmpty()) {
+            Object[] objectArray = list.get(0);
+            l2 = objectArray[1] != null ? ((Number)objectArray[1]).longValue() : 0L;
+            l3 = objectArray[2] != null ? ((Number)objectArray[2]).longValue() : 0L;
+            l4 = objectArray[3] != null ? ((Number)objectArray[3]).longValue() : 0L;
+            l5 = objectArray[4] != null ? ((Number)objectArray[4]).longValue() : 0L;
+        }
+        return new TeamLeaderProjectStatsDTO(users.getId(), users.getFirstname() + " " + users.getLastname(), users.getDesignation(), l2, l3, l4, l5);
+    }
+
+    public List<ProjectDeadlineDTO> getUpcomingProjectDeadlines(Long l) {
+        LocalDate localDate = LocalDate.now();
+        List<Project> list = this.projectRepo.findAllUpcomingProjectsByTeamLeader(l);
+        return list.stream().map(project -> {
+            LocalDate localDate2 = LocalDate.from(project.getDeadLineDate());
+            long l = ChronoUnit.DAYS.between(localDate, localDate2);
+            long l2 = ChronoUnit.MONTHS.between(localDate, localDate2);
+            long l3 = ChronoUnit.DAYS.between(localDate.plusMonths(l2), localDate2);
+            Object object = l == 0L ? "Today" : (l == 1L ? "Tomorrow" : (l2 > 0L ? "in " + l2 + " month" + (l2 > 1L ? "s" : "") + (String)(l3 > 0L ? " and " + l3 + " days" : "") : "in " + l + " days"));
+            return new ProjectDeadlineDTO(project.getPname(), project.getDeadLineDate(), (String)object, project.getDescription());
+        }).collect(Collectors.toList());
+    }
+}
+
+// ===== com/sarg/CRM/Service/TaskService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.EmployeeTaskReportDto;
+import com.sarg.CRM.DTO.MonthlyPerformanceDTO;
+import com.sarg.CRM.DTO.ProjectHealthStatusDTO;
+import com.sarg.CRM.DTO.TaskDto;
+import com.sarg.CRM.DTO.TaskReportDTO;
+import com.sarg.CRM.DTO.TaskSummaryDto;
+import com.sarg.CRM.DTO.TeamTaskSummaryDTO;
+import com.sarg.CRM.DTO.UpcomingDeadlineDTO;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Role;
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.ProjectRepository;
+import com.sarg.CRM.Repository.TaskRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.NotificationService;
+import jakarta.transaction.Transactional;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class TaskService {
+    @Autowired
+    private TaskRepository taskRepository;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private NotificationService notificationService;
+    @Autowired
+    private ProjectRepository projectRepository;
+
+    public TaskDto createTask(TaskDto dto) {
+        Users user = (Users)this.userRepo.findById(dto.getAssignedToId()).orElseThrow(() -> new RuntimeException("User not found"));
+        Project project = (Project)this.projectRepository.findById(Math.toIntExact(dto.getProjectId())).orElseThrow(() -> new RuntimeException("Project not found"));
+        Task task = new Task();
+        task.setTitle(dto.getTitle());
+        task.setDescription(dto.getDescription());
+        task.setAssignedDate(LocalDateTime.now());
+        task.setDueDate(dto.getDueDate().atStartOfDay());
+        task.setPriority(dto.getPriority());
+        task.setStatus("PENDING");
+        task.setAccepted(false);
+        task.setAssignedTo(user);
+        task.setProjectId(project);
+        this.taskRepository.save(task);
+        this.notificationService.sendTaskNotification(user, task, NotificationType.TASK_ASSIGNED);
+        dto.setId(task.getId());
+        dto.setStatus(task.getStatus());
+        dto.setAssignedDate(LocalDate.from(task.getAssignedDate()));
+        dto.setAssignedToName(user.getFirstname() + " " + user.getLastname());
+        dto.setProjectName(project.getPname());
+        return dto;
+    }
+
+    public List<TaskDto> getTasksForUser(Long userId) {
+        return this.taskRepository.findByAssignedToId(userId).stream().map(task -> {
+            TaskDto dto = new TaskDto();
+            dto.setId(task.getId());
+            dto.setTitle(task.getTitle());
+            dto.setDescription(task.getDescription());
+            dto.setDueDate(LocalDate.from(task.getDueDate()));
+            dto.setStatus(task.getStatus());
+            dto.setAccepted(task.isAccepted());
+            dto.setCompletedOn(LocalDateTime.from(task.getCompletedOn()));
+            dto.setDelayInDays(task.getDelayInDays());
+            dto.setAssignedDate(LocalDate.from(task.getAssignedDate()));
+            dto.setProjectId(task.getProjectId().getId());
+            dto.setProjectName(task.getProjectId().getPname());
+            dto.setAssignedToId(task.getAssignedTo().getId());
+            dto.setAssignedToName(task.getAssignedTo().getFirstname());
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public void acceptTask(Long taskId) {
+        Task task = (Task)this.taskRepository.findById(taskId).orElseThrow(() -> new RuntimeException("Task not found"));
+        task.setAccepted(true);
+        task.setAcceptedOn(LocalDateTime.now());
+        task.setStatus("ACCEPTED");
+        this.taskRepository.save(task);
+        Users teamLeader = task.getProjectId().getLeader();
+        if (teamLeader != null) {
+            this.notificationService.sendTaskNotification(teamLeader, task, NotificationType.TASK_ACCEPTED);
+        }
+    }
+
+    @Transactional
+    public void completeTask(Long taskId) {
+        Task task = (Task)this.taskRepository.findById(taskId).orElseThrow(() -> new RuntimeException("Task not found"));
+        LocalDateTime now = LocalDateTime.now();
+        task.setCompletedOn(now);
+        if (task.getDueDate() != null) {
+            int delay = now.toLocalDate().isAfter(task.getDueDate().toLocalDate()) ? (int)ChronoUnit.DAYS.between(task.getDueDate().toLocalDate(), now.toLocalDate()) : 0;
+            task.setDelayInDays(delay);
+        }
+        if (task.getAcceptedOn() != null) {
+            long hours = Duration.between(task.getAcceptedOn(), task.getCompletedOn()).toHours();
+            task.setWorkingHours(hours);
+        }
+        task.setStatus("COMPLETED");
+        this.taskRepository.save(task);
+        Users teamLeader = task.getProjectId().getLeader();
+        if (teamLeader != null) {
+            this.notificationService.sendTaskNotification(teamLeader, task, NotificationType.TASK_COMPLETED);
+        }
+    }
+
+    public EmployeeTaskReportDto generateReportForUser(Long userId) {
+        Users user = (Users)this.userRepo.findById(userId).orElseThrow(() -> new RuntimeException("User not found"));
+        List<Task> tasks = this.taskRepository.findByAssignedToId(userId);
+        List<Task> filteredTasks = tasks.stream().filter(task -> !"VERIFIED".equalsIgnoreCase(task.getStatus())).toList();
+        EmployeeTaskReportDto dto = new EmployeeTaskReportDto();
+        dto.setEmployeeId(user.getId());
+        dto.setEmployeeName(user.getFirstname() + " " + user.getLastname());
+        dto.setRole(user.getRoles().stream().findFirst().map(Role::getName).orElse("N/A"));
+        dto.setImageUrl(user.getProfilePath());
+        String assignedBy = tasks.stream().map(t -> t.getProjectId() == null ? null : t.getProjectId().getLeader()).filter(Objects::nonNull).map(l -> l.getFirstname() + " " + l.getLastname()).findFirst().orElse("N/A");
+        dto.setAssignedBy(assignedBy);
+        Optional<Project> firstProject = tasks.stream().map(Task::getProjectId).filter(Objects::nonNull).findFirst();
+        dto.setProjectName(firstProject.map(Project::getPname).orElse("N/A"));
+        dto.setDuration("May\u2013June 2025");
+        List<EmployeeTaskReportDto.TaskRow> taskRows = filteredTasks.stream().map(task -> {
+            EmployeeTaskReportDto.TaskRow row = new EmployeeTaskReportDto.TaskRow();
+            row.setTaskId(task.getId());
+            row.setTask(task.getTitle());
+            row.setRemarks(task.getDescription());
+            int hours = (int)this.hoursBetween(task.getAcceptedOn(), task.getCompletedOn());
+            row.setHours(hours);
+            row.setStatus(task.getStatus());
+            return row;
+        }).toList();
+        dto.setTaskDetails(taskRows);
+        int total = tasks.size();
+        int completed = (int)tasks.stream().filter(t -> t.isCompleted() || "VERIFIED".equalsIgnoreCase(t.getStatus())).count();
+        int pending = (int)tasks.stream().filter(t -> "PENDING".equalsIgnoreCase(t.getStatus())).count();
+        int ongoing = total - completed - pending;
+        int totalHours = (int)tasks.stream().mapToLong(t -> this.hoursBetween(t.getAcceptedOn(), t.getCompletedOn())).sum();
+        EmployeeTaskReportDto.WorkSummary summary = new EmployeeTaskReportDto.WorkSummary();
+        summary.setTotalTasks(total);
+        summary.setCompleted(completed);
+        summary.setOngoing(ongoing);
+        summary.setPending(pending);
+        summary.setTotalHours(totalHours);
+        summary.setProgressPercentage((String)(total == 0 ? "0%" : completed * 100 / total + "%"));
+        dto.setSummary(summary);
+        return dto;
+    }
+
+    private long hoursBetween(LocalDateTime start, LocalDateTime end) {
+        if (start == null || end == null) {
+            return 0L;
+        }
+        return Duration.between(start, end).toHours();
+    }
+
+    @Transactional
+    public void verifyAndRateTask(Long taskId, Integer rating, String review, Long verifierUserId) {
+        Task task = (Task)this.taskRepository.findById(taskId).orElseThrow(() -> new RuntimeException("Task not found"));
+        Users verifier = (Users)this.userRepo.findById(verifierUserId).orElseThrow(() -> new RuntimeException("Verifier user not found"));
+        task.setStatus("COMPLETED");
+        task.setCompletedOn(LocalDateTime.now());
+        task.setVerifiedByTL(true);
+        task.setVerifiedBy(verifier);
+        task.setRatingByTL(rating);
+        task.setReviewByTL(review);
+        if (task.getAcceptedOn() != null) {
+            task.setWorkingHours(Duration.between(task.getAcceptedOn(), task.getCompletedOn()).toHours());
+        }
+        this.taskRepository.save(task);
+    }
+
+    public List<MonthlyPerformanceDTO> getMonthlyPerformance() {
+        List allTasks = this.taskRepository.findAll();
+        Map<String, List<Task>> tasksByMonth = allTasks.stream().filter(task -> task.getCompletedOn() != null).collect(Collectors.groupingBy(task -> task.getCompletedOn().getMonth().toString().substring(0, 3)));
+        ArrayList<MonthlyPerformanceDTO> result = new ArrayList<MonthlyPerformanceDTO>();
+        for (String month : tasksByMonth.keySet()) {
+            List<Task> tasks = tasksByMonth.get(month);
+            double highAvg = tasks.stream().filter(t -> t.getRatingByTL() != null && t.getRatingByTL() >= 4).mapToInt(Task::getRatingByTL).average().orElse(0.0);
+            double avgAvg = tasks.stream().filter(t -> t.getRatingByTL() != null && t.getRatingByTL() >= 3 && t.getRatingByTL() < 4).mapToInt(Task::getRatingByTL).average().orElse(0.0);
+            double lowAvg = tasks.stream().filter(t -> t.getRatingByTL() != null && t.getRatingByTL() < 3).mapToInt(Task::getRatingByTL).average().orElse(0.0);
+            MonthlyPerformanceDTO dto2 = new MonthlyPerformanceDTO();
+            dto2.setMonth(month);
+            dto2.setHigh((int)highAvg);
+            dto2.setAverage((int)avgAvg);
+            dto2.setLow((int)lowAvg);
+            result.add(dto2);
+        }
+        List<String> monthOrder = List.of("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec");
+        result.sort(Comparator.comparingInt(dto -> monthOrder.indexOf(dto.getMonth())));
+        return result;
+    }
+
+    public List<TaskDto> getTasksByUserId(Long userId) {
+        List<Task> taskList = this.taskRepository.findByAssignedTo_Id(userId);
+        taskList.sort((t1, t2) -> t2.getAssignedDate().compareTo(t1.getAssignedDate()));
+        return taskList.stream().map(task -> {
+            TaskDto dto = new TaskDto();
+            dto.setId(task.getId());
+            dto.setTitle(task.getTitle());
+            dto.setDescription(task.getDescription());
+            dto.setAssignedDate(LocalDate.from(task.getAssignedDate()));
+            dto.setDueDate(LocalDate.from(task.getDueDate()));
+            dto.setPriority(task.getPriority());
+            dto.setStatus(task.getStatus());
+            dto.setAccepted(task.isAccepted());
+            dto.setCompleted("COMPLETED".equalsIgnoreCase(task.getStatus()) || "VERIFIED".equalsIgnoreCase(task.getStatus()));
+            dto.setDelayInDays(task.getDelayInDays());
+            dto.setCompletedOn(task.getCompletedOn());
+            if (task.getAssignedTo() != null) {
+                dto.setAssignedToId(task.getAssignedTo().getId());
+                dto.setAssignedToName(task.getAssignedTo().getFirstname() + " " + task.getAssignedTo().getLastname());
+            }
+            if (task.getProjectId() != null) {
+                dto.setProjectId(task.getProjectId().getId());
+                dto.setProjectName(task.getProjectId().getPname());
+            }
+            String badge = !task.isAccepted() ? "Pending Acceptance" : ("VERIFIED".equalsIgnoreCase(task.getStatus()) ? "Verified" : ("COMPLETED".equalsIgnoreCase(task.getStatus()) ? "Completed" : ("REJECTED".equalsIgnoreCase(task.getStatus()) ? "Rejected" : ("IN_PROGRESS".equalsIgnoreCase(task.getStatus()) ? "In Progress" : "Pending"))));
+            dto.setBadgeStatus(badge);
+            if (task.getVerifiedByTL() != null && task.getVerifiedByTL().booleanValue() && task.getVerifiedBy() != null) {
+                dto.setVerifiedByName(task.getVerifiedBy().getFirstname() + " " + task.getVerifiedBy().getLastname());
+            }
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    public TaskSummaryDto getTaskSummaryForUser(Long userId) {
+        List<Task> tasks = this.taskRepository.findByAssignedTo_Id(userId);
+        TaskSummaryDto summary = new TaskSummaryDto();
+        summary.setUserId(userId);
+        summary.setTotalTasks(tasks.size());
+        long accepted = tasks.stream().filter(Task::isAccepted).count();
+        long completed = tasks.stream().filter(t -> "VERIFIED".equalsIgnoreCase(t.getStatus())).count();
+        long pending = tasks.stream().filter(t -> t.isAccepted() && !"COMPLETED".equalsIgnoreCase(t.getStatus())).count();
+        summary.setAcceptedTasks((int)accepted);
+        summary.setCompletedTasks((int)completed);
+        summary.setPendingTasks((int)pending);
+        return summary;
+    }
+
+    public List<TaskDto> getTasksForUserByDate(Long userId, LocalDate date) {
+        List<Task> tasks = this.taskRepository.findByAssignedTo_IdAndAssignedDate(userId, date);
+        return tasks.stream().map(task -> {
+            TaskDto dto = new TaskDto();
+            dto.setId(task.getId());
+            dto.setTitle(task.getTitle());
+            dto.setDescription(task.getDescription());
+            dto.setStatus(task.getStatus());
+            dto.setPriority(task.getPriority());
+            dto.setAssignedDate(LocalDate.from(task.getAssignedDate()));
+            dto.setDueDate(LocalDate.from(task.getDueDate()));
+            dto.setAccepted(task.isAccepted());
+            dto.setCompleted("COMPLETED".equalsIgnoreCase(task.getStatus()));
+            dto.setCompletedOn(LocalDateTime.from(task.getCompletedOn()));
+            dto.setDelayInDays(task.getDelayInDays());
+            if (task.getProjectId() != null) {
+                dto.setProjectId(task.getProjectId().getId());
+                dto.setProjectName(task.getProjectId().getPname());
+            }
+            if (task.getAssignedTo() != null) {
+                dto.setAssignedToId(task.getAssignedTo().getId());
+                dto.setAssignedToName(task.getAssignedTo().getFirstname());
+            }
+            String badge = task.isAccepted() ? (dto.isCompleted() ? "Completed" : "In Progress") : "Pending Acceptance";
+            dto.setBadgeStatus(badge);
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    public List<MonthlyPerformanceDTO> getMonthlyPerformanceByUser(Long userId) {
+        List<Task> allTasks = this.taskRepository.findAllByAssignedTo_Id(userId);
+        Map<String, List<Task>> tasksByMonth = allTasks.stream().filter(task -> task.getCompletedOn() != null).collect(Collectors.groupingBy(task -> task.getCompletedOn().getMonth().toString().substring(0, 3).charAt(0) + task.getCompletedOn().getMonth().toString().substring(1).toLowerCase()));
+        ArrayList<MonthlyPerformanceDTO> result = new ArrayList<MonthlyPerformanceDTO>();
+        for (String month : tasksByMonth.keySet()) {
+            List<Task> tasks = tasksByMonth.get(month);
+            double highAvg = tasks.stream().filter(t -> t.getRatingByTL() != null && t.getRatingByTL() >= 4).mapToInt(Task::getRatingByTL).average().orElse(0.0);
+            double avgAvg = tasks.stream().filter(t -> t.getRatingByTL() != null && t.getRatingByTL() >= 3 && t.getRatingByTL() < 4).mapToInt(Task::getRatingByTL).average().orElse(0.0);
+            double lowAvg = tasks.stream().filter(t -> t.getRatingByTL() != null && t.getRatingByTL() < 3).mapToInt(Task::getRatingByTL).average().orElse(0.0);
+            MonthlyPerformanceDTO dto2 = new MonthlyPerformanceDTO();
+            dto2.setMonth(month);
+            dto2.setHigh((int)highAvg);
+            dto2.setAverage((int)avgAvg);
+            dto2.setLow((int)lowAvg);
+            result.add(dto2);
+        }
+        List<String> monthOrder = List.of("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec");
+        result.sort(Comparator.comparingInt(dto -> monthOrder.indexOf(dto.getMonth())));
+        return result;
+    }
+
+    public TaskDto getTaskDtoById(Long taskId) {
+        Task task = (Task)this.taskRepository.findById(taskId).orElseThrow(() -> new RuntimeException("Task not found with id: " + taskId));
+        TaskDto dto = new TaskDto();
+        dto.setId(task.getId());
+        dto.setTitle(task.getTitle());
+        dto.setDescription(task.getDescription());
+        dto.setAssignedDate(LocalDate.from(task.getAssignedDate()));
+        dto.setDueDate(LocalDate.from(task.getDueDate()));
+        dto.setPriority(task.getPriority());
+        dto.setStatus(task.getStatus());
+        dto.setAccepted(task.isAccepted());
+        dto.setCompleted(task.isCompleted());
+        dto.setDelayInDays(task.getDelayInDays());
+        if (task.getCompletedOn() != null) {
+            dto.setCompletedOn(task.getCompletedOn().toLocalDate().atStartOfDay());
+        }
+        if (task.getAssignedTo() != null) {
+            dto.setAssignedToId(task.getAssignedTo().getId());
+            dto.setAssignedToName(task.getAssignedTo().getFirstname());
+        }
+        if (task.getProjectId() != null) {
+            dto.setProjectId(task.getProjectId().getId());
+            dto.setProjectName(task.getProjectId().getPname());
+        }
+        if (task.getVerifiedBy() != null) {
+            dto.setVerifiedByName(task.getVerifiedBy().getFirstname());
+        }
+        String badge = switch (task.getStatus()) {
+            case "COMPLETED" -> "success";
+            case "IN_PROGRESS" -> "warning";
+            case "PENDING" -> "secondary";
+            default -> "info";
+        };
+        dto.setBadgeStatus(badge);
+        return dto;
+    }
+
+    public TeamTaskSummaryDTO getTeamTaskSummary(Long teamLeaderId) {
+        Object[] result = (Object[])this.taskRepository.getTaskSummaryByTeamLeader(teamLeaderId);
+        long total = this.getLongValue(result[0]);
+        long completed = this.getLongValue(result[1]);
+        long inProgress = this.getLongValue(result[2]);
+        long overdue = this.getLongValue(result[3]);
+        return new TeamTaskSummaryDTO(total, completed, inProgress, overdue);
+    }
+
+    private long getLongValue(Object obj) {
+        return obj == null ? 0L : ((Number)obj).longValue();
+    }
+
+    public List<ProjectHealthStatusDTO> getProjectHealthStatusByTeamLeader(Long teamLeaderId) {
+        List<Project> projects = this.projectRepository.findByLeaderIdAndStatusNot(teamLeaderId, "COMPLETED");
+        ArrayList<ProjectHealthStatusDTO> projectHealthList = new ArrayList<ProjectHealthStatusDTO>();
+        LocalDate today = LocalDate.now();
+        for (Project project : projects) {
+            double completionPercentage;
+            String projectName = project.getPname();
+            LocalDateTime deadline = project.getDeadLineDate();
+            List<Task> tasks = project.getProjectTasks();
+            long totalTasks = tasks.size();
+            long completedTasks = tasks.stream().filter(t -> "COMPLETED".equalsIgnoreCase(t.getStatus())).count();
+            boolean isDelayed = project.getDeadLineDate() != null && project.getDeadLineDate().isBefore(LocalDate.now().atStartOfDay());
+            double d = completionPercentage = totalTasks == 0L ? 0.0 : (double)completedTasks / (double)totalTasks * 100.0;
+            String status = isDelayed ? "Delayed" : (completionPercentage < 50.0 ? "At Risk" : "On Track");
+            projectHealthList.add(new ProjectHealthStatusDTO(projectName, status, (double)Math.round(completionPercentage * 10.0) / 10.0));
+        }
+        return projectHealthList;
+    }
+
+    public List<UpcomingDeadlineDTO> getUpcomingDeadlines(Long teamLeaderId) {
+        LocalDate today = LocalDate.now();
+        List<Task> tasks = this.taskRepository.findActiveUpcomingTasksByTeamLeader(teamLeaderId);
+        return tasks.stream().map(task -> {
+            long daysLeft = ChronoUnit.DAYS.between(today, task.getDueDate());
+            Object label = daysLeft == 0L ? "Today" : (daysLeft == 1L ? "Tomorrow" : "in " + daysLeft + " days");
+            return new UpcomingDeadlineDTO(task.getTitle(), task.getProjectId().getPname(), task.getDueDate(), (String)label, task.getDescription());
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public TaskDto verifyOrRejectTask(Long taskId, boolean isVerified) {
+        Task task = (Task)this.taskRepository.findById(taskId).orElseThrow(() -> new RuntimeException("Task not found"));
+        if (!task.isCompleted()) {
+            throw new RuntimeException("Task must be COMPLETED before review.");
+        }
+        task.setVerifiedByTL(isVerified);
+        task.setStatus(isVerified ? "VERIFIED" : "REJECTED");
+        this.notificationService.sendTaskNotification(task.getAssignedTo(), task, isVerified ? NotificationType.TASK_VERIFIED : NotificationType.TASK_REJECTED);
+        this.taskRepository.save(task);
+        TaskDto dto = new TaskDto();
+        dto.setId(task.getId());
+        dto.setTitle(task.getTitle());
+        dto.setDescription(task.getDescription());
+        dto.setAssignedDate(task.getAssignedDate() != null ? task.getAssignedDate().toLocalDate() : null);
+        dto.setDueDate(task.getDueDate() != null ? task.getDueDate().toLocalDate() : null);
+        dto.setPriority(task.getPriority());
+        dto.setStatus(task.getStatus());
+        dto.setAccepted(task.isAccepted());
+        dto.setCompleted(task.isCompleted());
+        dto.setCompletedOn(task.getCompletedOn());
+        dto.setDelayInDays(task.getDelayInDays());
+        dto.setWorkingHours(task.getWorkingHours());
+        if (task.getAssignedTo() != null) {
+            dto.setAssignedToId(task.getAssignedTo().getId());
+            dto.setAssignedToName(task.getAssignedTo().getFirstname() + " " + task.getAssignedTo().getLastname());
+        }
+        if (task.getProjectId() != null) {
+            dto.setProjectId(task.getProjectId().getId());
+            dto.setProjectName(task.getProjectId().getPname());
+        }
+        dto.setBadgeStatus(switch (task.getStatus()) {
+            case "COMPLETED" -> "Completed";
+            case "IN_PROGRESS" -> "In Progress";
+            case "VERIFIED" -> "Verified";
+            case "REJECTED" -> "Rejected";
+            default -> task.isAccepted() ? "Pending Review" : "Pending Acceptance";
+        });
+        if (task.getVerifiedByTL() != null && task.getVerifiedByTL().booleanValue() && task.getVerifiedBy() != null) {
+            dto.setVerifiedByName(task.getVerifiedBy().getFirstname() + " " + task.getVerifiedBy().getLastname());
+        }
+        return dto;
+    }
+
+    public TaskReportDTO getTasksByUserAndProject(Long userId, Long projectId) {
+        Project project;
+        List<Task> tasks = this.taskRepository.findTasksByUserAndOptionalProject(userId, projectId);
+        int totalTasks = tasks.size();
+        int completedTasks = 0;
+        int delayedTasks = 0;
+        int onTimeTasks = 0;
+        ArrayList<TaskDto> taskDtos = new ArrayList<TaskDto>();
+        for (Task t : tasks) {
+            TaskDto dto = new TaskDto();
+            dto.setId(t.getId());
+            dto.setTitle(t.getTitle());
+            dto.setDescription(t.getDescription());
+            dto.setAssignedDate(LocalDate.from(t.getAssignedDate()));
+            dto.setDueDate(LocalDate.from(t.getDueDate()));
+            dto.setPriority(t.getPriority());
+            dto.setStatus(t.getStatus());
+            dto.setAccepted(t.isAccepted());
+            dto.setCompletedOn(t.getCompletedOn());
+            dto.setDelayInDays(t.getDelayInDays());
+            if ("COMPLETED".equalsIgnoreCase(t.getStatus()) || "VERIFIED".equalsIgnoreCase(t.getStatus())) {
+                ++completedTasks;
+                if (t.getCompletedOn() != null && t.getDueDate() != null) {
+                    if (t.getCompletedOn().isAfter(t.getDueDate())) {
+                        ++delayedTasks;
+                    } else {
+                        ++onTimeTasks;
+                    }
+                }
+            }
+            taskDtos.add(dto);
+        }
+        TaskReportDTO report = new TaskReportDTO();
+        report.setUserId(userId);
+        report.setProjectId(projectId);
+        report.setTotalTasks(totalTasks);
+        report.setCompletedTasks(completedTasks);
+        report.setDelayedTasks(delayedTasks);
+        report.setOnTimeTasks(onTimeTasks);
+        report.setTasks(taskDtos);
+        Users user = this.userRepo.findById(userId).orElse(null);
+        if (user != null) {
+            report.setUserFirstName(user.getFirstname());
+            report.setUserLastName(user.getLastname());
+            report.setUserRole(user.getRoles() != null ? user.getRoles().stream().map(r -> r.getName()).collect(Collectors.joining(", ")) : "N/A");
+            report.setUserDesignation(user.getDesignation());
+        }
+        if ((project = (Project)this.projectRepository.findById(Math.toIntExact(projectId)).orElse(null)) != null) {
+            report.setProjectName(project.getPname());
+            if (project.getLeader() != null) {
+                report.setTeamLeaderName(project.getLeader().getFirstname() + " " + project.getLeader().getLastname());
+            }
+        }
+        return report;
+    }
+}
+
+// ===== com/sarg/CRM/Utility/TaskPDFGenerator.java =====
+package com.sarg.CRM.Utility;
+
+import com.itextpdf.io.image.ImageData;
+import com.itextpdf.io.image.ImageDataFactory;
+import com.itextpdf.kernel.colors.ColorConstants;
+import com.itextpdf.kernel.events.IEventHandler;
+import com.itextpdf.kernel.font.PdfFont;
+import com.itextpdf.kernel.font.PdfFontFactory;
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.kernel.pdf.canvas.draw.ILineDrawer;
+import com.itextpdf.kernel.pdf.canvas.draw.SolidLine;
+import com.itextpdf.layout.Document;
+import com.itextpdf.layout.borders.Border;
+import com.itextpdf.layout.element.BlockElement;
+import com.itextpdf.layout.element.Cell;
+import com.itextpdf.layout.element.IBlockElement;
+import com.itextpdf.layout.element.Image;
+import com.itextpdf.layout.element.LineSeparator;
+import com.itextpdf.layout.element.Paragraph;
+import com.itextpdf.layout.element.Table;
+import com.itextpdf.layout.properties.HorizontalAlignment;
+import com.itextpdf.layout.properties.TextAlignment;
+import com.itextpdf.layout.properties.UnitValue;
+import com.sarg.CRM.DTO.DailyAttendanceDTO;
+import com.sarg.CRM.DTO.TaskDto;
+import com.sarg.CRM.DTO.TaskReportDTO;
+import com.sarg.CRM.DTO.UserMonthlyReportDTO;
+import com.sarg.CRM.Utility.WatermarkImageEventHandler;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+
+public class TaskPDFGenerator {
+    public static ByteArrayInputStream generateTaskReportPDF(TaskReportDTO data) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            PdfWriter writer = new PdfWriter((OutputStream)out);
+            PdfDocument pdf = new PdfDocument(writer);
+            Document document = new Document(pdf);
+            document.setMargins(20.0f, 20.0f, 20.0f, 20.0f);
+            PdfFont boldFont = PdfFontFactory.createFont((String)"Helvetica-Bold");
+            PdfFont regularFont = PdfFontFactory.createFont((String)"Helvetica");
+            Image logo = null;
+            try (InputStream logoStream = TaskPDFGenerator.class.getResourceAsStream("/static/Images/logo.png");){
+                if (logoStream != null) {
+                    ImageData imageData = ImageDataFactory.create((byte[])logoStream.readAllBytes());
+                    logo = (Image)new Image(imageData).scaleToFit(80.0f, 80.0f).setHorizontalAlignment(HorizontalAlignment.LEFT);
+                }
+            }
+            catch (Exception e) {
+                System.out.println("Logo not found, continuing without logo: " + e.getMessage());
+            }
+            Paragraph compName = (Paragraph)((Paragraph)new Paragraph("Sargsoftech Pvt. Ltd.").setFont(boldFont)).setFontSize(14.0f);
+            Paragraph compDetails = ((Paragraph)((Paragraph)new Paragraph().setFont(regularFont)).setFontSize(9.0f)).add("Shreya Hub, Office no 13,\n3rd floor, Pari Chowk, Mokarwadi,\nNear CNG Gas Station,\nNarhe, Pune, Maharashtra 411041");
+            Table headerTable = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 3.0f})).useAllAvailableWidth();
+            if (logo != null) {
+                headerTable.addCell((Cell)new Cell().add(logo).setBorder(Border.NO_BORDER));
+            } else {
+                headerTable.addCell((Cell)new Cell().setBorder(Border.NO_BORDER));
+            }
+            headerTable.addCell((Cell)((Cell)new Cell().add((IBlockElement)compName).add((IBlockElement)compDetails).setTextAlignment(TextAlignment.RIGHT)).setBorder(Border.NO_BORDER));
+            document.add((IBlockElement)headerTable);
+            document.add((IBlockElement)((LineSeparator)new LineSeparator((ILineDrawer)new SolidLine()).setMarginTop(10.0f)).setMarginBottom(10.0f));
+            Paragraph title = (Paragraph)((Paragraph)((Paragraph)((Paragraph)new Paragraph("TASK REPORT").setFont(boldFont)).setFontSize(18.0f)).setTextAlignment(TextAlignment.CENTER)).setMarginBottom(10.0f);
+            document.add((IBlockElement)title);
+            Table infoTable = (Table)new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 1.0f})).useAllAvailableWidth().setMarginBottom(20.0f);
+            Cell leftCell = (Cell)new Cell().setBorder(Border.NO_BORDER);
+            leftCell.add((IBlockElement)new Paragraph("Employee: " + data.getUserFirstName() + " " + data.getUserLastName()).setFont(regularFont));
+            leftCell.add((IBlockElement)new Paragraph("Role: " + data.getUserRole()).setFont(regularFont));
+            leftCell.add((IBlockElement)new Paragraph("Designation: " + data.getUserDesignation()).setFont(regularFont));
+            Cell rightCell = (Cell)new Cell().setBorder(Border.NO_BORDER);
+            rightCell.add((IBlockElement)((Paragraph)new Paragraph("Project: " + data.getProjectName()).setFont(regularFont)).setTextAlignment(TextAlignment.RIGHT));
+            rightCell.add((IBlockElement)((Paragraph)new Paragraph("Team Leader: " + data.getTeamLeaderName()).setFont(regularFont)).setTextAlignment(TextAlignment.RIGHT));
+            rightCell.add((IBlockElement)((Paragraph)new Paragraph("Date: " + String.valueOf(LocalDate.now())).setFont(regularFont)).setTextAlignment(TextAlignment.RIGHT));
+            infoTable.addCell(leftCell);
+            infoTable.addCell(rightCell);
+            document.add((IBlockElement)infoTable);
+            try (InputStream watermarkStream = TaskPDFGenerator.class.getResourceAsStream("/static/Images/watermark.png");){
+                if (watermarkStream != null) {
+                    try {
+                        ImageData watermarkData = ImageDataFactory.create((byte[])watermarkStream.readAllBytes());
+                        pdf.addEventHandler("EndPdfPage", (IEventHandler)new WatermarkImageEventHandler(watermarkData));
+                    }
+                    catch (IOException e) {
+                        System.out.println("Error reading watermark image: " + e.getMessage());
+                    }
+                } else {
+                    System.out.println("\u26a0\ufe0f Watermark image not found in /static/Images/watermark.png, skipping watermark.");
+                }
+            }
+            catch (Exception e) {
+                e.printStackTrace();
+            }
+            Table summaryTable = (Table)new Table(UnitValue.createPercentArray((float[])new float[]{3.0f, 1.0f})).useAllAvailableWidth().setMarginBottom(10.0f);
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph("Total Tasks").setFont(boldFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph(String.valueOf(data.getTotalTasks())).setFont(regularFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph("Completed").setFont(boldFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph(String.valueOf(data.getCompletedTasks())).setFont(regularFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph("On Time").setFont(boldFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph(String.valueOf(data.getOnTimeTasks())).setFont(regularFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph("Delayed").setFont(boldFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph(String.valueOf(data.getDelayedTasks())).setFont(regularFont)));
+            document.add((IBlockElement)summaryTable);
+            float[] colWidths = new float[]{3.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+            Table taskTable = new Table(UnitValue.createPercentArray((float[])colWidths)).useAllAvailableWidth();
+            String[] headers = new String[]{"Title", "Status", "Due Date", "Completed On", "Delay (days)"};
+            for (String h : headers) {
+                taskTable.addHeaderCell((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph(h).setFont(boldFont)).setBackgroundColor(ColorConstants.LIGHT_GRAY)).setTextAlignment(TextAlignment.CENTER));
+            }
+            for (TaskDto t : data.getTasks()) {
+                taskTable.addCell((BlockElement)new Paragraph(t.getTitle()).setFont(regularFont));
+                taskTable.addCell((BlockElement)new Paragraph(t.getStatus()).setFont(regularFont));
+                taskTable.addCell((BlockElement)new Paragraph(t.getDueDate() != null ? t.getDueDate().toString() : "-").setFont(regularFont));
+                taskTable.addCell((BlockElement)new Paragraph(t.getCompletedOn() != null ? t.getCompletedOn().toString() : "-").setFont(regularFont));
+                taskTable.addCell((BlockElement)new Paragraph(t.getDelayInDays() != null ? t.getDelayInDays().toString() : "0").setFont(regularFont));
+            }
+            document.add((IBlockElement)taskTable);
+            document.close();
+            return new ByteArrayInputStream(out.toByteArray());
+        }
+        catch (Exception ex) {
+            ex.printStackTrace();
+            return new ByteArrayInputStream(new byte[0]);
+        }
+    }
+
+    public static ByteArrayInputStream generateMonthlyAttendancePDF(UserMonthlyReportDTO report) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            String[] headers;
+            PdfWriter writer = new PdfWriter((OutputStream)out);
+            PdfDocument pdf = new PdfDocument(writer);
+            Document document = new Document(pdf);
+            document.setMargins(20.0f, 20.0f, 20.0f, 20.0f);
+            PdfFont boldFont = PdfFontFactory.createFont((String)"Helvetica-Bold");
+            PdfFont regularFont = PdfFontFactory.createFont((String)"Helvetica");
+            Image logo = null;
+            try (InputStream logoStream = TaskPDFGenerator.class.getResourceAsStream("/static/Images/logo.png");){
+                if (logoStream != null) {
+                    ImageData imageData = ImageDataFactory.create((byte[])logoStream.readAllBytes());
+                    logo = (Image)new Image(imageData).scaleToFit(80.0f, 80.0f).setHorizontalAlignment(HorizontalAlignment.LEFT);
+                }
+            }
+            catch (Exception e) {
+                System.out.println("Logo not found: " + e.getMessage());
+            }
+            Paragraph compName = (Paragraph)((Paragraph)new Paragraph("Sargsoftech Pvt. Ltd.").setFont(boldFont)).setFontSize(14.0f);
+            Paragraph compDetails = ((Paragraph)((Paragraph)new Paragraph().setFont(regularFont)).setFontSize(9.0f)).add("Shreya Hub, Office no 13,\n3rd floor, Pari Chowk, Mokarwadi,\nNear CNG Gas Station,\nNarhe, Pune, Maharashtra 411041");
+            Table headerTable = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 3.0f})).useAllAvailableWidth();
+            headerTable.addCell(logo != null ? (Cell)new Cell().add(logo).setBorder(Border.NO_BORDER) : (Cell)new Cell().setBorder(Border.NO_BORDER));
+            headerTable.addCell((Cell)((Cell)new Cell().add((IBlockElement)compName).add((IBlockElement)compDetails).setTextAlignment(TextAlignment.RIGHT)).setBorder(Border.NO_BORDER));
+            document.add((IBlockElement)headerTable);
+            document.add((IBlockElement)((LineSeparator)new LineSeparator((ILineDrawer)new SolidLine()).setMarginTop(10.0f)).setMarginBottom(10.0f));
+            Paragraph title = (Paragraph)((Paragraph)((Paragraph)((Paragraph)new Paragraph("MONTHLY ATTENDANCE REPORT").setFont(boldFont)).setFontSize(18.0f)).setTextAlignment(TextAlignment.CENTER)).setMarginBottom(10.0f);
+            document.add((IBlockElement)title);
+            Table infoTable = (Table)new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 1.0f})).useAllAvailableWidth().setMarginBottom(20.0f);
+            Cell leftCell = (Cell)new Cell().setBorder(Border.NO_BORDER);
+            leftCell.add((IBlockElement)new Paragraph("Employee: " + report.getFirstname()).setFont(regularFont));
+            leftCell.add((IBlockElement)new Paragraph("Designation: " + report.getDesignation()).setFont(regularFont));
+            leftCell.add((IBlockElement)new Paragraph("Role: " + report.getRole()).setFont(regularFont));
+            Cell rightCell = (Cell)new Cell().setBorder(Border.NO_BORDER);
+            rightCell.add((IBlockElement)((Paragraph)new Paragraph("Month: " + report.getMonth() + " / " + report.getYear()).setFont(regularFont)).setTextAlignment(TextAlignment.RIGHT));
+            rightCell.add((IBlockElement)((Paragraph)new Paragraph("Total Working Days: " + report.getTotalWorkingDays()).setFont(regularFont)).setTextAlignment(TextAlignment.RIGHT));
+            rightCell.add((IBlockElement)((Paragraph)new Paragraph("Present Days: " + report.getPresentDays() + " | Absent Days: " + report.getAbsentDays() + " | Leave Days: " + report.getLeaveDays()).setFont(regularFont)).setTextAlignment(TextAlignment.RIGHT));
+            infoTable.addCell(leftCell);
+            infoTable.addCell(rightCell);
+            document.add((IBlockElement)infoTable);
+            Table summaryTable = (Table)new Table(UnitValue.createPercentArray((float[])new float[]{3.0f, 1.0f})).useAllAvailableWidth().setMarginBottom(10.0f);
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph("Total Work Hours").setFont(boldFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph(String.format("%.2f", report.getTotalWorkHours())).setFont(regularFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph("Total Overtime Hours").setFont(boldFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph(String.format("%.2f", report.getTotalOvertime())).setFont(regularFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph("Total Worked Time").setFont(boldFont)));
+            summaryTable.addCell(new Cell().add((IBlockElement)new Paragraph(report.getTotalWorkedTimeFormatted()).setFont(regularFont)));
+            document.add((IBlockElement)summaryTable);
+            float[] colWidths = new float[]{2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+            Table table = new Table(UnitValue.createPercentArray((float[])colWidths)).useAllAvailableWidth();
+            for (String h : headers = new String[]{"Date", "Day", "Login", "Logout", "Status", "Worked Hours", "Overtime"}) {
+                table.addHeaderCell((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph(h).setFont(boldFont)).setBackgroundColor(ColorConstants.LIGHT_GRAY)).setTextAlignment(TextAlignment.CENTER));
+            }
+            List<DailyAttendanceDTO> dailyRecords = report.getDailyAttendance();
+            if (dailyRecords != null && !dailyRecords.isEmpty()) {
+                for (DailyAttendanceDTO dto : dailyRecords) {
+                    table.addCell((BlockElement)new Paragraph(dto.getDate() != null ? dto.getDate().toString() : "-").setFont(regularFont));
+                    table.addCell((BlockElement)new Paragraph(dto.getDayOfWeek() != null ? dto.getDayOfWeek() : "-").setFont(regularFont));
+                    table.addCell((BlockElement)new Paragraph(dto.getLoginTime() != null ? dto.getLoginTime().format(DateTimeFormatter.ofPattern("HH:mm:ss")) : "-").setFont(regularFont));
+                    table.addCell((BlockElement)new Paragraph(dto.getLogoutTime() != null ? dto.getLogoutTime().format(DateTimeFormatter.ofPattern("HH:mm:ss")) : "-").setFont(regularFont));
+                    table.addCell((BlockElement)new Paragraph(dto.getStatus() != null ? dto.getStatus() : "-").setFont(regularFont));
+                    table.addCell((BlockElement)new Paragraph(String.format("%.2f", dto.getWorkHours())).setFont(regularFont));
+                    table.addCell((BlockElement)new Paragraph(String.format("%.2f", dto.getOvertime())).setFont(regularFont));
+                }
+            } else {
+                table.addCell((Cell)new Cell(1, 7).add((IBlockElement)new Paragraph("No attendance data available").setFont(regularFont)).setTextAlignment(TextAlignment.CENTER));
+            }
+            document.add((IBlockElement)table);
+            try (InputStream watermarkStream = TaskPDFGenerator.class.getResourceAsStream("/static/Images/watermark.png");){
+                if (watermarkStream != null) {
+                    ImageData watermarkData = ImageDataFactory.create((byte[])watermarkStream.readAllBytes());
+                    pdf.addEventHandler("EndPdfPage", (IEventHandler)new WatermarkImageEventHandler(watermarkData));
+                }
+            }
+            catch (Exception e) {
+                System.out.println("Watermark error: " + e.getMessage());
+            }
+            document.close();
+            return new ByteArrayInputStream(out.toByteArray());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+            return new ByteArrayInputStream(new byte[0]);
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Utility/generateProjectReport.java =====
+package com.sarg.CRM.Utility;
+
+import com.lowagie.text.Chunk;
+import com.lowagie.text.Document;
+import com.lowagie.text.Element;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfWriter;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.ProjectRepository;
+import com.sarg.CRM.Repository.UserRepository;
+import com.sarg.CRM.Service.CompanyServ;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Date;
+import java.util.function.BiConsumer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class generateProjectReport {
+    @Autowired
+    private ProjectRepository projectRepository;
+    @Autowired
+    private CompanyServ companyServ;
+    @Autowired
+    private UserRepository userRepository;
+
+    public ByteArrayInputStream generateProjectReport(Long projectId) throws Exception {
+        Project project = (Project)this.projectRepository.findById(Math.toIntExact(projectId)).orElseThrow(() -> new Exception("Project not found"));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Document document = new Document(PageSize.A4, 30.0f, 30.0f, 30.0f, 30.0f);
+        PdfWriter.getInstance((Document)document, (OutputStream)out);
+        document.open();
+        try (InputStream logoStream = generateProjectReport.class.getResourceAsStream("/static/Images/logo.png");){
+            if (logoStream != null) {
+                byte[] logoBytes = logoStream.readAllBytes();
+                Image logo = Image.getInstance((byte[])logoBytes);
+                logo.scaleToFit(60.0f, 60.0f);
+                logo.setAlignment(0);
+                logo.setAbsolutePosition(40.0f, 770.0f);
+                document.add((Element)logo);
+            }
+        }
+        catch (Exception e) {
+            System.out.println("Top logo not found: " + e.getMessage());
+        }
+        Paragraph companyAddress = new Paragraph();
+        companyAddress.setAlignment(2);
+        companyAddress.add((Object)new Phrase("Sargsoftech Pvt. Ltd.\n", FontFactory.getFont((String)"Helvetica-Bold", (float)12.0f)));
+        companyAddress.add((Object)new Phrase("Shreya Hub, Office no 13, Pari Chowk, Mokarwadi,\n", FontFactory.getFont((String)"Helvetica", (float)10.0f)));
+        companyAddress.add((Object)new Phrase("Narhe, Pune, Maharashtra 411041\n\n", FontFactory.getFont((String)"Helvetica", (float)10.0f)));
+        document.add((Element)companyAddress);
+        Paragraph title = new Paragraph("Project Report", FontFactory.getFont((String)"Helvetica-Bold", (float)14.0f));
+        title.setAlignment(1);
+        document.add((Element)title);
+        document.add((Element)new Paragraph("Generated on: " + new Date().toString()));
+        document.add((Element)Chunk.NEWLINE);
+        PdfPTable infoTable = new PdfPTable(2);
+        infoTable.setWidthPercentage(100.0f);
+        infoTable.setSpacingBefore(10.0f);
+        infoTable.setSpacingAfter(10.0f);
+        infoTable.setWidths(new float[]{3.0f, 7.0f});
+        BiConsumer<String, String> addRow = (label, value) -> {
+            PdfPCell keyCell = new PdfPCell(new Phrase(label, FontFactory.getFont((String)"Helvetica-Bold")));
+            PdfPCell valCell = new PdfPCell(new Phrase(value != null ? value : "N/A"));
+            keyCell.setPadding(5.0f);
+            valCell.setPadding(5.0f);
+            infoTable.addCell(keyCell);
+            infoTable.addCell(valCell);
+        };
+        addRow.accept("Project ID", String.valueOf(project.getId()));
+        addRow.accept("Project Name", project.getPname());
+        addRow.accept("Description", project.getDescription());
+        addRow.accept("Requirement", project.getRequirement());
+        addRow.accept("Modules", project.getModules());
+        addRow.accept("Service", project.getCompanyService() != null ? project.getCompanyService().getServiceName() : "N/A");
+        addRow.accept("Customer", project.getCustomer() != null ? project.getCustomer().getOwnerFullName() : "N/A");
+        addRow.accept("Team Leader", project.getLeader() != null ? String.valueOf(project.getLeader().getTeamLeader()) : "N/A");
+        addRow.accept("Start Date", project.getStartDate() != null ? project.getStartDate().toString() : "N/A");
+        addRow.accept("Deadline", project.getDeadLineDate() != null ? project.getDeadLineDate().toString() : "N/A");
+        addRow.accept("Status", project.getStatus());
+        addRow.accept("Total Amount", "\u20b9" + project.getTotalAmount());
+        addRow.accept("Paid Amount", "\u20b9" + project.getPaidAmount());
+        addRow.accept("Remaining Amount", "\u20b9" + project.getRemaining());
+        addRow.accept("Final Bill", "\u20b9" + project.getFinalBill());
+        addRow.accept("Received Amount", "\u20b9" + project.getReceviedAmount());
+        document.add((Element)infoTable);
+        document.add((Element)new Paragraph("Assigned Team Members:", FontFactory.getFont((String)"Helvetica-Bold", (float)12.0f)));
+        if (project.getAssignedTeamMembers() != null && !project.getAssignedTeamMembers().isEmpty()) {
+            for (Users user : project.getAssignedTeamMembers()) {
+                document.add((Element)new Paragraph("- " + user.getFirstname() + " (" + user.getEmail() + ")"));
+            }
+        } else {
+            document.add((Element)new Paragraph("No team members assigned."));
+        }
+        document.close();
+        return new ByteArrayInputStream(out.toByteArray());
+    }
+}
+
+// ===== com/sarg/CRM/enums/TaskStatus.java =====
+package com.sarg.CRM.enums;
+
+public enum TaskStatus {
+    PENDING,
+    IN_PROGRESS,
+    COMPLETED,
+    VERIFIED,
+    REJECTED;
+
+}

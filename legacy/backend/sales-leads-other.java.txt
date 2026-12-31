@@ -1,0 +1,3981 @@
+// ===== com/sarg/CRM/Controller/CompanyServicesController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.CompanyServices;
+import com.sarg.CRM.Service.CompanyServ;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(value={"*"})
+@RestController
+@RequestMapping(value={"/Sarg/api/user/cserv/"})
+public class CompanyServicesController {
+    @Autowired
+    private CompanyServ companyServ;
+
+    @PostMapping(value={"/add-company-services"})
+    public CompanyServices addCompanyServices(@RequestBody CompanyServices services) {
+        return this.companyServ.addCompanyServices(services);
+    }
+
+    @GetMapping(value={"/fetch-services"})
+    public List<CompanyServices> getAllServices() {
+        return this.companyServ.getAllServices();
+    }
+}
+
+// ===== com/sarg/CRM/Controller/CustomerController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.CustomerResponseDTO;
+import com.sarg.CRM.DTO.InvoiceDto;
+import com.sarg.CRM.DTO.OutstandingInvoiceDTO;
+import com.sarg.CRM.Entity.Customer;
+import com.sarg.CRM.Entity.Invoice;
+import com.sarg.CRM.Repository.ProjectRepository;
+import com.sarg.CRM.Service.CustomerInvoiceServ;
+import com.sarg.CRM.Service.CustomerServ;
+import com.sarg.CRM.Service.CustomerService;
+import com.sarg.CRM.Utility.InvoicePDFGenerator;
+import jakarta.persistence.EntityNotFoundException;
+import java.io.ByteArrayInputStream;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(origins={"*"})
+@RestController
+@RequestMapping(value={"/Sarg/api/user/cust"})
+public class CustomerController {
+    @Autowired
+    private CustomerServ customerServ;
+    @Autowired
+    private CustomerInvoiceServ customerInvoiceServ;
+    @Autowired
+    private ProjectRepository projectRepository;
+    @Autowired
+    private CustomerService customerService;
+
+    @PostMapping(value={"/add"})
+    public ResponseEntity<Customer> createCustomer(@RequestBody Customer customer) {
+        Customer savedCustomer = this.customerService.saveCustomer(customer);
+        return ResponseEntity.ok((Object)savedCustomer);
+    }
+
+    @GetMapping(value={"/get-customer"})
+    public List<Customer> getAllCustomer() {
+        return this.customerServ.getAllCustomer();
+    }
+
+    @GetMapping(value={"/remaining-amount-cust"})
+    public List<Customer> findCustomersWithPendingPayments() {
+        return this.customerServ.findCustomersWithPendingPayments();
+    }
+
+    @GetMapping(value={"/invoice/{customerId}"})
+    public ResponseEntity<byte[]> getInvoice(@PathVariable Long customerId) {
+        try {
+            Invoice invoice = this.customerInvoiceServ.createInvoiceForCustomer(customerId);
+            InvoiceDto data = new InvoiceDto(invoice.getCustomer(), this.projectRepository.findCustomerProjectsWithPartialPayment(customerId), invoice.getInvoiceNumber());
+            ByteArrayInputStream bis = InvoicePDFGenerator.generateInvoicePDF(data);
+            byte[] pdfBytes = bis.readAllBytes();
+            bis.close();
+            HttpHeaders headers = new HttpHeaders();
+            headers.add("Content-Disposition", "inline; filename=invoice_" + invoice.getInvoiceNumber() + ".pdf");
+            headers.add("Content-Type", "application/pdf");
+            return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().headers(headers)).contentType(MediaType.APPLICATION_PDF).body((Object)pdfBytes);
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping(value={"/outstanding"})
+    public ResponseEntity<List<OutstandingInvoiceDTO>> getOutstandingInvoices() {
+        return ResponseEntity.ok(this.customerInvoiceServ.getOutstandingInvoices());
+    }
+
+    @PostMapping(value={"/send-otp"})
+    public ResponseEntity<String> sendOtp(@RequestParam String email) {
+        return this.customerService.sendOtpBeforeRegistration(email);
+    }
+
+    @PostMapping(value={"/verify-otp"})
+    public ResponseEntity<String> verifyOtp(@RequestParam String email, @RequestParam String otp) {
+        return this.customerService.verifyOtp(email, otp);
+    }
+
+    @PostMapping(value={"/create-new-customer"})
+    public ResponseEntity<Customer> saveCustomer(@RequestBody Customer customer) {
+        return ResponseEntity.ok((Object)this.customerService.saveCustomer(customer));
+    }
+
+    @GetMapping(value={"/get-all-customer"})
+    public ResponseEntity<List<CustomerResponseDTO>> getAllCustomers() {
+        return ResponseEntity.ok(this.customerService.getAllCustomers());
+    }
+
+    @GetMapping(value={"/getcustomerbyid/{id}"})
+    public ResponseEntity<CustomerResponseDTO> getCustomerById(@PathVariable Long id) {
+        try {
+            CustomerResponseDTO customer = this.customerService.getCustomerDetailsById(id);
+            return ResponseEntity.ok((Object)customer);
+        }
+        catch (EntityNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    @PutMapping(value={"/update-customer/{id}"})
+    public ResponseEntity<Customer> updateCustomer(@PathVariable Long id, @RequestBody Customer customer) {
+        return ResponseEntity.ok((Object)this.customerService.updateCustomer(id, customer));
+    }
+
+    @DeleteMapping(value={"/delete-customer/{id}"})
+    public ResponseEntity<String> deleteCustomer(@PathVariable Long id) {
+        this.customerService.deleteCustomer(id);
+        return ResponseEntity.ok((Object)"\u2705 Customer deleted successfully.");
+    }
+}
+
+// ===== com/sarg/CRM/Controller/CustomerReportController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Service.CustomerReportService;
+import java.io.ByteArrayInputStream;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(value={"*"})
+@RestController
+@RequestMapping(value={"/Sarg/api/user/customer"})
+public class CustomerReportController {
+    @Autowired
+    private CustomerReportService customerReportService;
+
+    @GetMapping(value={"/pdf"})
+    public ResponseEntity<byte[]> getCustomerReport() {
+        try {
+            ByteArrayInputStream bis = this.customerReportService.generateCustomerReport();
+            byte[] pdfBytes = bis.readAllBytes();
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_PDF);
+            headers.setContentDispositionFormData("inline", "customer_report.pdf");
+            return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().headers(headers)).body((Object)pdfBytes);
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status((int)500).build();
+        }
+    }
+
+    @GetMapping(value={"/pdf/{id}"})
+    public ResponseEntity<byte[]> getCustomerReportById(@PathVariable Long id) {
+        try {
+            ByteArrayInputStream bis = this.customerReportService.generateCustomerReportById(id);
+            HttpHeaders headers = new HttpHeaders();
+            headers.add("Content-Disposition", "inline; filename=customer_" + id + "_report.pdf");
+            return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().headers(headers)).contentType(MediaType.APPLICATION_PDF).body((Object)bis.readAllBytes());
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((int)500).build();
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/LeadController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.LeadResponseDTO;
+import com.sarg.CRM.DTO.OtpRequest;
+import com.sarg.CRM.DTO.SalesLeadResponseDto;
+import com.sarg.CRM.Entity.Lead;
+import com.sarg.CRM.Service.LeadService;
+import com.sarg.CRM.Service.OpenStreetMapService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(origins={"*"})
+@RequestMapping(value={"/Sarg/api/user"})
+@Tag(name="Lead APIs", description="Create, Get/Read, Update, Delete")
+public class LeadController {
+    @Autowired
+    private LeadService leadService;
+    @Autowired
+    private OpenStreetMapService openStreetMapService;
+
+    @PostMapping(value={"/send-otp"})
+    public ResponseEntity<String> sendOtpBeforeRegistration(@RequestParam String email) {
+        return this.leadService.sendOtpBeforeRegistration(email);
+    }
+
+    @PostMapping(value={"/verify-otp"})
+    public ResponseEntity<String> verifyOtp(@RequestBody OtpRequest request) {
+        return this.leadService.verifyOtp(request.getEmail(), request.getOtp());
+    }
+
+    @PostMapping(value={"/save-lead"})
+    public ResponseEntity<String> completeLeadAfterOtp(@RequestBody Lead leadDto) {
+        return this.leadService.completeLeadAfterOtp(leadDto);
+    }
+
+    @PutMapping(value={"/lead/convert/{leadId}"})
+    public ResponseEntity<?> convertLeadToCustomer(@PathVariable Long leadId) {
+        return this.leadService.convertLeadToCustomerById(leadId);
+    }
+
+    @GetMapping(value={"/dashboard/monthly-stats-by-date"})
+    public ResponseEntity<Map<String, Long>> getMonthlyStatsByMonth(@RequestParam(value="month") @DateTimeFormat(pattern="yyyy-MM") YearMonth month) {
+        return ResponseEntity.ok(this.leadService.getMonthlyStatsByMonth(month));
+    }
+
+    @PutMapping(value={"/update-lead/{id}"})
+    public ResponseEntity<LeadResponseDTO> updateLead(@PathVariable Long id, @RequestBody Lead lead) {
+        return ResponseEntity.ok((Object)this.leadService.updateLead(id, lead));
+    }
+
+    @PostMapping(value={"/leads/follow-up/{id}"})
+    public ResponseEntity<String> updateFollowUp(@PathVariable Long id, @RequestParam(value="nextFollowUp") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate nextFollowUp) {
+        return this.leadService.markFollowUpCompleted(id, nextFollowUp);
+    }
+
+    @GetMapping(value={"/leads/followups/upcoming"})
+    public ResponseEntity<List<LeadResponseDTO>> getUpcomingFollowUps() {
+        List<Lead> leads = this.leadService.getUpcomingFollowUps();
+        List<LeadResponseDTO> response = leads.stream().map(LeadResponseDTO::new).toList();
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping(value={"/employee/{employeeId}"})
+    public ResponseEntity<List<SalesLeadResponseDto>> getLeadsByEmployeeId(@PathVariable Long employeeId) {
+        List<Lead> leads = this.leadService.findByEmployeeId(employeeId);
+        List<SalesLeadResponseDto> response = leads.stream().map(SalesLeadResponseDto::new).toList();
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping(value={"/get-all-lead"})
+    public ResponseEntity<List<LeadResponseDTO>> getAllLeads() {
+        return ResponseEntity.ok(this.leadService.getAllLeads());
+    }
+
+    @GetMapping(value={"/get-by-id/{id}"})
+    public ResponseEntity<LeadResponseDTO> getLeadById(@PathVariable Long id) {
+        return ResponseEntity.ok((Object)this.leadService.getLeadById(id));
+    }
+
+    @GetMapping(value={"/osm-search"})
+    public ResponseEntity<String> searchPlace(@RequestParam String query) {
+        return ResponseEntity.ok((Object)this.openStreetMapService.searchLocation(query));
+    }
+
+    @GetMapping(value={"/get-by-name"})
+    public ResponseEntity<List<Lead>> getLeadsByName(@RequestParam String name) {
+        return ResponseEntity.ok(this.leadService.getLeadsByName(name));
+    }
+
+    @GetMapping(value={"/get-by-date"})
+    public ResponseEntity<List<Lead>> getLeadsByDate(@RequestParam(value="date") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) Date selectedDate) {
+        return ResponseEntity.ok(this.leadService.getLeadsByDate(selectedDate));
+    }
+
+    @GetMapping(value={"/user/employee/{employeeId}"})
+    public ResponseEntity<List<LeadResponseDTO>> getLeadsByEmployee(@PathVariable Long employeeId) {
+        List<Lead> leads = this.leadService.findByEmployeeId(employeeId);
+        List response = leads.stream().map(LeadResponseDTO::new).collect(Collectors.toList());
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping(value={"/total-counts"})
+    public ResponseEntity<Map<String, Object>> getCounts() {
+        return ResponseEntity.ok(this.leadService.getLeadAndCustomerCounts());
+    }
+
+    @DeleteMapping(value={"/delete-by-id/{id}"})
+    public ResponseEntity<String> deleteLead(@PathVariable Long id) {
+        this.leadService.deleteLead(id);
+        return ResponseEntity.ok((Object)"Lead deleted successfully");
+    }
+}
+
+// ===== com/sarg/CRM/Controller/LeadReportController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Lead;
+import com.sarg.CRM.Repository.LeadRepository;
+import com.sarg.CRM.Service.LeadReportService;
+import java.io.ByteArrayInputStream;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@CrossOrigin(value={"*"})
+@RestController
+@RequestMapping(value={"/Sarg/api/user/"})
+public class LeadReportController {
+    @Autowired
+    private LeadRepository leadRepository;
+    @Autowired
+    private LeadReportService leadReportService;
+
+    @GetMapping(value={"/report/{id}"})
+    public ResponseEntity<byte[]> generateLeadReport(@PathVariable Long id) throws Exception {
+        Lead lead = (Lead)this.leadRepository.findById(id).orElseThrow(() -> new RuntimeException("Lead not found"));
+        ByteArrayInputStream bis = this.leadReportService.generateLeadReport(lead);
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("Content-Disposition", "inline; filename=lead_report.pdf");
+        return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().headers(headers)).contentType(MediaType.APPLICATION_PDF).body((Object)bis.readAllBytes());
+    }
+
+    @GetMapping(value={"/lead/pdf"})
+    public ResponseEntity<byte[]> getAllLeadsPdf() {
+        try {
+            List leads = this.leadRepository.findAll();
+            ByteArrayInputStream bis = this.leadReportService.generateAllLeadsReport(leads);
+            HttpHeaders headers = new HttpHeaders();
+            headers.add("Content-Disposition", "inline; filename=all_leads.pdf");
+            return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().headers(headers)).contentType(MediaType.APPLICATION_PDF).body((Object)bis.readAllBytes());
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((int)500).build();
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/SalesCampaignController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.SalesCampaign;
+import com.sarg.CRM.Entity.SalesCustomer;
+import com.sarg.CRM.Service.SalesCampaignService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/campaign"})
+@Tag(name="Campaign APIs", description="Create, Get/Read, Update, Delete")
+public class SalesCampaignController {
+    @Autowired
+    private SalesCampaignService salesCampaignService;
+
+    @PostMapping(value={"/create-campaign"})
+    public SalesCampaign createCampaign(@RequestBody SalesCampaign campaign) {
+        return this.salesCampaignService.createCampaign(campaign);
+    }
+
+    @GetMapping(value={"/get-all"})
+    public List<SalesCampaign> getAllCampaigns() {
+        return this.salesCampaignService.getAllCampaigns();
+    }
+
+    @GetMapping(value={"/{id}"})
+    public SalesCampaign campaigngetByID(@PathVariable Long id) {
+        return this.salesCampaignService.campaigngetByID(id).orElseThrow(() -> new RuntimeException("Campaign not found"));
+    }
+
+    @PutMapping(value={"/update/{id}"})
+    public SalesCampaign updateCampaign(@PathVariable Long id, @RequestBody SalesCampaign updatedCampaign) {
+        return this.salesCampaignService.updateCampaign(id, updatedCampaign);
+    }
+
+    @DeleteMapping(value={"/delete/{id}"})
+    public String deleteCampaign(@PathVariable Long id) {
+        this.salesCampaignService.deleteCampaign(id);
+        return "Campaign deleted successfully";
+    }
+
+    @PostMapping(value={"/{sales_campaignId}/add-lead/{sales_leadId}"})
+    public SalesCampaign addLeadToCampaign(@PathVariable Long sales_campaignId, @PathVariable Long sales_leadId) {
+        return this.salesCampaignService.addLeadToCampaign(sales_campaignId, sales_leadId);
+    }
+
+    @PostMapping(value={"/convert-lead/{salesLeadId}"})
+    public SalesCampaign convertLeadToCustomer(@PathVariable Long salesLeadId, @RequestBody SalesCustomer customerRequest) {
+        return this.salesCampaignService.convertLeadToCustomer(salesLeadId, customerRequest);
+    }
+
+    @PostMapping(value={"/{id}/click"})
+    public SalesCampaign recordClick(@PathVariable Long id) {
+        return this.salesCampaignService.recordClick(id);
+    }
+
+    @GetMapping(value={"/{id}/ctr"})
+    public double getClickThroughRate(@PathVariable Long id) {
+        return this.salesCampaignService.getClickThroughRate(id);
+    }
+
+    @GetMapping(value={"/{id}/conversion-rate"})
+    public double getConversionRate(@PathVariable Long id) {
+        return this.salesCampaignService.getConversionRate(id);
+    }
+
+    @GetMapping(value={"/{id}/roi"})
+    public double getROI(@PathVariable Long id) {
+        return this.salesCampaignService.getROI(id);
+    }
+
+    @GetMapping(value={"/percentage-by-type"})
+    public Map<String, Double> getLeadPercentageByCampaignType() {
+        return this.salesCampaignService.getLeadPercentageByCampaignType();
+    }
+}
+
+// ===== com/sarg/CRM/Controller/SalesCustomerController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.SalesCustomer;
+import com.sarg.CRM.Entity.SalesCustomerInteraction;
+import com.sarg.CRM.Service.SalesCustomerService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/customer"})
+@Tag(name="Customer APIs", description="Create, Get/Read, Update, Delete")
+public class SalesCustomerController {
+    @Autowired
+    private SalesCustomerService salesCustomerService;
+
+    @PostMapping(value={"/create"})
+    public SalesCustomer createCustomers(@RequestBody SalesCustomer salesCustomer) {
+        return this.salesCustomerService.createCustomers(salesCustomer);
+    }
+
+    @GetMapping(value={"/get-all"})
+    public List<SalesCustomer> getAllCustomers() {
+        return this.salesCustomerService.getAllCustomers();
+    }
+
+    @GetMapping(value={"/{id}"})
+    public SalesCustomer getCustomerById(@PathVariable Long id) {
+        return this.salesCustomerService.getCustomerById(id);
+    }
+
+    @PutMapping(value={"update/{id}"})
+    public SalesCustomer updateCustomer(@PathVariable Long id, @RequestBody SalesCustomer updatedCustomer) {
+        return this.salesCustomerService.updateCustomer(id, updatedCustomer);
+    }
+
+    @DeleteMapping(value={"/delete/{id}"})
+    public String deleteCustomer(@PathVariable Long id) {
+        this.salesCustomerService.deleteCustomer(id);
+        return "Customer Deleted Successfully";
+    }
+
+    @PostMapping(value={"/{customerId}/interaction"})
+    public SalesCustomerInteraction addInteraction(@PathVariable Long customerId, @RequestBody SalesCustomerInteraction interaction) {
+        return this.salesCustomerService.addInteraction(customerId, interaction);
+    }
+
+    @GetMapping(value={"/get-interaction/{customerId}"})
+    public List<SalesCustomerInteraction> getInteraction(@PathVariable Long customerId) {
+        return this.salesCustomerService.getInteraction(customerId);
+    }
+}
+
+// ===== com/sarg/CRM/Controller/SalesDataController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.SalesRatioDTO;
+import com.sarg.CRM.Entity.SalesData;
+import com.sarg.CRM.Service.SalesDataService;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/user/sales"})
+@CrossOrigin(origins={"*"})
+public class SalesDataController {
+    @Autowired
+    private SalesDataService salesDataService;
+
+    @GetMapping
+    public ResponseEntity<List<SalesData>> getAllSales() {
+        return ResponseEntity.ok(this.salesDataService.getAllSalesData());
+    }
+
+    @GetMapping(value={"/{id}"})
+    public ResponseEntity<SalesData> getSalesById(@PathVariable Long id) {
+        return ResponseEntity.ok((Object)this.salesDataService.getSalesDataById(id));
+    }
+
+    @PostMapping
+    public ResponseEntity<SalesData> addSalesRecord(@RequestBody SalesData salesData) {
+        return ResponseEntity.ok((Object)this.salesDataService.addSalesRecord(salesData));
+    }
+
+    @PutMapping(value={"/{id}"})
+    public ResponseEntity<SalesData> updateSalesRecord(@PathVariable Long id, @RequestBody SalesData updatedData) {
+        return ResponseEntity.ok((Object)this.salesDataService.updateSalesRecord(id, updatedData));
+    }
+
+    @DeleteMapping(value={"/{id}"})
+    public ResponseEntity<String> deleteSalesRecord(@PathVariable Long id) {
+        this.salesDataService.deleteSalesRecord(id);
+        return ResponseEntity.ok((Object)("Sales record deleted successfully with ID: " + id));
+    }
+
+    @GetMapping(value={"/project/{projectId}/ratio"})
+    public ResponseEntity<SalesRatioDTO> getSalesRatio(@PathVariable Long projectId) {
+        return ResponseEntity.ok((Object)this.salesDataService.getSalesRatioForProject(projectId));
+    }
+}
+
+// ===== com/sarg/CRM/Controller/SalesLeadController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.SalesLead;
+import com.sarg.CRM.Service.SalesLeadService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/sales-lead"})
+@Tag(name="Lead APIs", description="Create, Get/Read, Update, Delete")
+public class SalesLeadController {
+    @Autowired
+    private SalesLeadService salesLeadService;
+
+    @PostMapping(value={"/save-lead"})
+    public SalesLead createLead(@RequestBody SalesLead salesLead) {
+        return this.salesLeadService.createLead(salesLead);
+    }
+
+    @GetMapping(value={"/get-all"})
+    public List<SalesLead> getAllLeads() {
+        return this.salesLeadService.getAllLeads();
+    }
+
+    @GetMapping(value={"{id}"})
+    public SalesLead getLeadById(@PathVariable Long id) {
+        return this.salesLeadService.getLeadById(id);
+    }
+
+    @PutMapping(value={"/update/{id}"})
+    public SalesLead updateLead(@PathVariable Long id, @RequestBody SalesLead updatedLead) {
+        return this.salesLeadService.updateLead(id, updatedLead);
+    }
+
+    @DeleteMapping(value={"/delete/{id}"})
+    public String deleteLead(@PathVariable Long id) {
+        this.salesLeadService.deleteLead(id);
+        return "Lead deleted successfully";
+    }
+
+    @GetMapping(value={"/by-date"})
+    public List<SalesLead> getLeadsByDate(@RequestParam(value="date") @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) Date selectedDate) {
+        return this.salesLeadService.getLeadsByDate(selectedDate);
+    }
+
+    @GetMapping(value={"/count-by-source"})
+    public Map<String, Integer> getLeadsCountBySource() {
+        return this.salesLeadService.getLeadsCountBySource();
+    }
+}
+
+// ===== com/sarg/CRM/Controller/TeamLeaderController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.LeaveRequestResponseDto;
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.NotificationRepository;
+import com.sarg.CRM.Service.LeaveService;
+import com.sarg.CRM.Service.NotificationService;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/tl"})
+public class TeamLeaderController {
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+    @Autowired
+    private NotificationService notificationService;
+    @Autowired
+    private NotificationRepository notificationRepository;
+    @Autowired
+    private LeaveService leaveService;
+
+    @GetMapping(value={"/notifications"})
+    public ResponseEntity<Map<String, Object>> getUnseenLeaves() {
+        LocalDateTime cutoffTime = LocalDateTime.now().minusHours(24L);
+        List<LeaveRequest> expiredRequests = this.leaveRequestRepository.findByStatusAndAppliedOnBefore("PENDING", cutoffTime);
+        if (!expiredRequests.isEmpty()) {
+            List<Long> expiredLeaveIds = expiredRequests.stream().map(LeaveRequest::getLeaveId).toList();
+            this.notificationRepository.deleteByLeaveRequestIds(expiredLeaveIds);
+            this.leaveRequestRepository.deleteAll(expiredRequests);
+        }
+        List<LeaveRequest> unseen = this.leaveRequestRepository.findBySeenByTLFalseAndRequestedByRoleIgnoreCase("Employee");
+        List<LeaveRequestResponseDto> response = unseen.stream().map(this.leaveService::mapToDto).toList();
+        String message = response.isEmpty() ? "No new leave notifications." : "You have " + response.size() + " new leave notifications.";
+        HashMap<String, Object> responseMap = new HashMap<String, Object>();
+        responseMap.put("message", message);
+        responseMap.put("data", response);
+        return ResponseEntity.ok(responseMap);
+    }
+
+    @PostMapping(value={"/mark-seen/{leaveId}"})
+    public ResponseEntity<String> markAsSeenByTL(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave Request not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        leave.setSeenByTL(true);
+        this.leaveRequestRepository.save(leave);
+        return ResponseEntity.ok((Object)"Leave request Seen by Team Leader.");
+    }
+
+    @PutMapping(value={"/approve/{leaveId}"})
+    public ResponseEntity<?> approveByTL(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave Request not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        leave.setSeenByTL(true);
+        leave.setTlStatus("APPROVED");
+        this.leaveRequestRepository.save(leave);
+        String notificationMessage = "\u2705 Your leave request from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()) + " has been approved by Team Leader.";
+        this.notificationService.sendLeaveNotification(leave.getUser(), leave, NotificationType.LEAVE_APPROVED);
+        return ResponseEntity.ok((Object)"Leave approved by Team Leader and notification sent to employee.");
+    }
+
+    @PutMapping(value={"/reject/{leaveId}"})
+    public ResponseEntity<?> rejectByTL(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave Request not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        leave.setSeenByTL(true);
+        leave.setTlStatus("REJECTED");
+        leave.setStatus("REJECTED");
+        this.leaveRequestRepository.save(leave);
+        String message = "\u274c Your leave request from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()) + " has been rejected by Team Leader.";
+        this.notificationService.sendLeaveNotification(leave.getUser(), leave, NotificationType.LEAVE_REJECTED);
+        return ResponseEntity.ok((Object)"Leave rejected by Team Leader and notification sent to employee.");
+    }
+}
+
+// ===== com/sarg/CRM/DTO/CustomerResponseDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.EmployeeSummaryDTO;
+import com.sarg.CRM.Entity.Customer;
+
+public class CustomerResponseDTO {
+    private Long id;
+    private String businessName;
+    private String ownerFullName;
+    private String email;
+    private String phone;
+    private String whatsappNumber;
+    private String address;
+    private String location;
+    private String entityType;
+    private String registrationNumber;
+    private String scaleOfBusiness;
+    private String servicesProvidedByEntity;
+    private String servicesRequested;
+    private String priorityStatus;
+    private Double totalPayment;
+    private EmployeeSummaryDTO employeeId;
+
+    public CustomerResponseDTO(Customer customer) {
+        this.id = customer.getCustomerId();
+        this.businessName = customer.getBusinessName();
+        this.ownerFullName = customer.getOwnerFullName();
+        this.email = customer.getEmail();
+        this.phone = customer.getPhone();
+        this.whatsappNumber = customer.getWhatsappNumber();
+        this.address = customer.getAddress();
+        this.location = customer.getLocation();
+        this.entityType = customer.getEntityType();
+        this.registrationNumber = customer.getRegistrationNumber();
+        this.scaleOfBusiness = customer.getScaleOfBusiness();
+        this.servicesProvidedByEntity = customer.getServicesProvidedByEntity();
+        this.servicesRequested = customer.getServicesRequested();
+        this.totalPayment = customer.getTotalPayment();
+        String string = this.priorityStatus = customer.getPriorityStatus() != null ? customer.getPriorityStatus().name() : null;
+        if (customer.getEmployee() != null) {
+            this.employeeId = new EmployeeSummaryDTO(customer.getEmployee().getId(), customer.getEmployee().getFirstname(), customer.getEmployee().getLastname(), customer.getEmployee().getDesignation());
+        }
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getBusinessName() {
+        return this.businessName;
+    }
+
+    public void setBusinessName(String businessName) {
+        this.businessName = businessName;
+    }
+
+    public String getOwnerFullName() {
+        return this.ownerFullName;
+    }
+
+    public void setOwnerFullName(String ownerFullName) {
+        this.ownerFullName = ownerFullName;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public String getWhatsappNumber() {
+        return this.whatsappNumber;
+    }
+
+    public void setWhatsappNumber(String whatsappNumber) {
+        this.whatsappNumber = whatsappNumber;
+    }
+
+    public String getAddress() {
+        return this.address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
+    }
+
+    public String getLocation() {
+        return this.location;
+    }
+
+    public void setLocation(String location) {
+        this.location = location;
+    }
+
+    public String getEntityType() {
+        return this.entityType;
+    }
+
+    public void setEntityType(String entityType) {
+        this.entityType = entityType;
+    }
+
+    public String getRegistrationNumber() {
+        return this.registrationNumber;
+    }
+
+    public void setRegistrationNumber(String registrationNumber) {
+        this.registrationNumber = registrationNumber;
+    }
+
+    public String getScaleOfBusiness() {
+        return this.scaleOfBusiness;
+    }
+
+    public void setScaleOfBusiness(String scaleOfBusiness) {
+        this.scaleOfBusiness = scaleOfBusiness;
+    }
+
+    public String getServicesProvidedByEntity() {
+        return this.servicesProvidedByEntity;
+    }
+
+    public void setServicesProvidedByEntity(String servicesProvidedByEntity) {
+        this.servicesProvidedByEntity = servicesProvidedByEntity;
+    }
+
+    public String getServicesRequested() {
+        return this.servicesRequested;
+    }
+
+    public void setServicesRequested(String servicesRequested) {
+        this.servicesRequested = servicesRequested;
+    }
+
+    public String getPriorityStatus() {
+        return this.priorityStatus;
+    }
+
+    public void setPriorityStatus(String priorityStatus) {
+        this.priorityStatus = priorityStatus;
+    }
+
+    public EmployeeSummaryDTO getEmployeeId() {
+        return this.employeeId;
+    }
+
+    public void setEmployeeId(EmployeeSummaryDTO employeeId) {
+        this.employeeId = employeeId;
+    }
+
+    public Double getTotalPayment() {
+        return this.totalPayment;
+    }
+
+    public void setTotalPayment(Double totalPayment) {
+        this.totalPayment = totalPayment;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/GooglePlaceResponseDto.java =====
+package com.sarg.CRM.DTO;
+
+public class GooglePlaceResponseDto {
+    private String businessName;
+    private String companyAddress;
+
+    public GooglePlaceResponseDto(String businessName, String companyAddress) {
+        this.businessName = businessName;
+        this.companyAddress = companyAddress;
+    }
+
+    public String getBusinessName() {
+        return this.businessName;
+    }
+
+    public String getCompanyAddress() {
+        return this.companyAddress;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/LeadResponseDTO.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.DTO.EmployeeSummaryDTO;
+import com.sarg.CRM.Entity.Category;
+import com.sarg.CRM.Entity.Lead;
+import com.sarg.CRM.Entity.Users;
+import java.util.Date;
+import java.util.List;
+import java.util.stream.Collectors;
+
+public class LeadResponseDTO {
+    private Long id;
+    private String businessOwnerName;
+    private String businessName;
+    private String registrationType;
+    private String email;
+    private boolean emailUsedOnce;
+    private boolean emailVerifiedWithOtp;
+    private String phone;
+    private boolean phoneUsedOnce;
+    private String whatsappNumber;
+    private String companyAddress;
+    private String registrationNumber;
+    private Date nextFollowUp;
+    private String locationUrl;
+    private String leadStatus;
+    private boolean declarationAccepted;
+    private String scaleOfBusiness;
+    private String servicesProvidedByEntity;
+    private String servicesRequested;
+    private List<String> categories;
+    private EmployeeSummaryDTO employee;
+
+    public LeadResponseDTO(Lead lead) {
+        Users emp;
+        this.id = lead.getId();
+        this.businessOwnerName = lead.getBusinessOwnerName();
+        this.businessName = lead.getBusinessName();
+        this.registrationType = lead.getRegistrationType();
+        this.email = lead.getEmail();
+        this.emailUsedOnce = lead.isEmailUsedOnce();
+        this.emailVerifiedWithOtp = lead.isEmailVerifiedWithOtp();
+        this.phone = lead.getPhone();
+        this.phoneUsedOnce = lead.isPhoneUsedOnce();
+        this.whatsappNumber = lead.getWhatsappNumber();
+        this.companyAddress = lead.getCompanyAddress();
+        this.registrationNumber = lead.getRegistrationNumber();
+        this.nextFollowUp = lead.getNextFollowUp();
+        this.locationUrl = lead.getLocationUrl();
+        this.leadStatus = lead.getLeadStatus();
+        this.declarationAccepted = lead.isDeclarationAccepted();
+        this.scaleOfBusiness = lead.getScaleOfBusiness();
+        this.servicesProvidedByEntity = lead.getServicesProvidedByEntity();
+        this.servicesRequested = lead.getServicesRequested();
+        if (lead.getCategories() != null) {
+            this.categories = lead.getCategories().stream().map(Category::getName).collect(Collectors.toList());
+        }
+        if ((emp = lead.getEmployee()) != null) {
+            this.employee = new EmployeeSummaryDTO(emp.getId(), emp.getFirstname(), emp.getLastname(), emp.getDesignation());
+        }
+    }
+
+    public LeadResponseDTO() {
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getBusinessOwnerName() {
+        return this.businessOwnerName;
+    }
+
+    public void setBusinessOwnerName(String businessOwnerName) {
+        this.businessOwnerName = businessOwnerName;
+    }
+
+    public String getBusinessName() {
+        return this.businessName;
+    }
+
+    public void setBusinessName(String businessName) {
+        this.businessName = businessName;
+    }
+
+    public String getRegistrationType() {
+        return this.registrationType;
+    }
+
+    public void setRegistrationType(String registrationType) {
+        this.registrationType = registrationType;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public boolean isEmailUsedOnce() {
+        return this.emailUsedOnce;
+    }
+
+    public void setEmailUsedOnce(boolean emailUsedOnce) {
+        this.emailUsedOnce = emailUsedOnce;
+    }
+
+    public boolean isEmailVerifiedWithOtp() {
+        return this.emailVerifiedWithOtp;
+    }
+
+    public void setEmailVerifiedWithOtp(boolean emailVerifiedWithOtp) {
+        this.emailVerifiedWithOtp = emailVerifiedWithOtp;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public boolean isPhoneUsedOnce() {
+        return this.phoneUsedOnce;
+    }
+
+    public void setPhoneUsedOnce(boolean phoneUsedOnce) {
+        this.phoneUsedOnce = phoneUsedOnce;
+    }
+
+    public String getWhatsappNumber() {
+        return this.whatsappNumber;
+    }
+
+    public void setWhatsappNumber(String whatsappNumber) {
+        this.whatsappNumber = whatsappNumber;
+    }
+
+    public String getCompanyAddress() {
+        return this.companyAddress;
+    }
+
+    public void setCompanyAddress(String companyAddress) {
+        this.companyAddress = companyAddress;
+    }
+
+    public String getGstNumber() {
+        return this.registrationNumber;
+    }
+
+    public void setRegistrationNumber(String registrationNumber) {
+        this.registrationNumber = registrationNumber;
+    }
+
+    public Date getNextFollowUp() {
+        return this.nextFollowUp;
+    }
+
+    public void setNextFollowUp(Date nextFollowUp) {
+        this.nextFollowUp = nextFollowUp;
+    }
+
+    public String getLocationUrl() {
+        return this.locationUrl;
+    }
+
+    public void setLocationUrl(String locationUrl) {
+        this.locationUrl = locationUrl;
+    }
+
+    public String getLeadStatus() {
+        return this.leadStatus;
+    }
+
+    public void setLeadStatus(String leadStatus) {
+        this.leadStatus = leadStatus;
+    }
+
+    public boolean isDeclarationAccepted() {
+        return this.declarationAccepted;
+    }
+
+    public void setDeclarationAccepted(boolean declarationAccepted) {
+        this.declarationAccepted = declarationAccepted;
+    }
+
+    public String getScaleOfBusiness() {
+        return this.scaleOfBusiness;
+    }
+
+    public void setScaleOfBusiness(String scaleOfBusiness) {
+        this.scaleOfBusiness = scaleOfBusiness;
+    }
+
+    public String getServicesProvidedByEntity() {
+        return this.servicesProvidedByEntity;
+    }
+
+    public void setServicesProvidedByEntity(String servicesProvidedByEntity) {
+        this.servicesProvidedByEntity = servicesProvidedByEntity;
+    }
+
+    public String getServicesRequested() {
+        return this.servicesRequested;
+    }
+
+    public void setServicesRequested(String servicesRequested) {
+        this.servicesRequested = servicesRequested;
+    }
+
+    public List<String> getCategories() {
+        return this.categories;
+    }
+
+    public void setCategories(List<String> categories) {
+        this.categories = categories;
+    }
+
+    public EmployeeSummaryDTO getEmployee() {
+        return this.employee;
+    }
+
+    public void setEmployee(EmployeeSummaryDTO employee) {
+        this.employee = employee;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/SalesLeadResponseDto.java =====
+package com.sarg.CRM.DTO;
+
+import com.sarg.CRM.Entity.Lead;
+
+public class SalesLeadResponseDto {
+    private Long id;
+    private String businessOwnerName;
+    private String businessName;
+    private String email;
+    private String phone;
+
+    public SalesLeadResponseDto() {
+    }
+
+    public SalesLeadResponseDto(Lead lead) {
+        this.businessOwnerName = lead.getBusinessOwnerName();
+        this.businessName = lead.getBusinessName();
+        this.email = lead.getEmail();
+        this.phone = lead.getPhone();
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getBusinessOwnerName() {
+        return this.businessOwnerName;
+    }
+
+    public void setBusinessOwnerName(String businessOwnerName) {
+        this.businessOwnerName = businessOwnerName;
+    }
+
+    public String getBusinessName() {
+        return this.businessName;
+    }
+
+    public void setBusinessName(String businessName) {
+        this.businessName = businessName;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/SalesRatioDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class SalesRatioDTO {
+    private Long projectId;
+    private double salesRatio;
+
+    public SalesRatioDTO(Long projectId, double salesRatio) {
+        this.projectId = projectId;
+        this.salesRatio = salesRatio;
+    }
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public double getSalesRatio() {
+        return this.salesRatio;
+    }
+
+    public void setSalesRatio(double salesRatio) {
+        this.salesRatio = salesRatio;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/CompanyServices.java =====
+package com.sarg.CRM.Entity;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+@Entity
+@Table
+public class CompanyServices {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long serviceid;
+    private String serviceName;
+
+    public long getServiceid() {
+        return this.serviceid;
+    }
+
+    public void setServiceid(long serviceid) {
+        this.serviceid = serviceid;
+    }
+
+    public String getServiceName() {
+        return this.serviceName;
+    }
+
+    public void setServiceName(String serviceName) {
+        this.serviceName = serviceName;
+    }
+
+    public void setServiceid(Long serviceid) {
+        this.serviceid = serviceid;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Customer.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.enums.PriorityStatus;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+import jakarta.persistence.Temporal;
+import jakarta.persistence.TemporalType;
+import jakarta.persistence.Transient;
+import java.time.LocalDateTime;
+import java.util.Date;
+
+@Entity
+@Table
+public class Customer {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long customerId;
+    private String ownerFullName;
+    private String businessName;
+    private String email;
+    @Column(unique=true)
+    private String phone;
+    private String whatsappNumber;
+    private String address;
+    private String location;
+    private String entityType;
+    private String registrationNumber;
+    private String scaleOfBusiness;
+    private String servicesProvidedByEntity;
+    private String servicesRequested;
+    private Double totalPayment = 0.0;
+    private LocalDateTime meetingDateTime;
+    @JsonProperty(value="employeeId")
+    @Transient
+    private Long employeeId;
+    @ManyToOne
+    @JoinColumn(name="employee_id", referencedColumnName="id")
+    @JsonIgnoreProperties(value={"email", "phone", "address", "createdAt", "updatedAt", "password", "roles"})
+    private Users employee;
+    private String otp;
+    private LocalDateTime otpGeneratedTime;
+    private LocalDateTime otpExpiryTime;
+    private boolean emailVerifiedWithOtp;
+    private String leadStatus;
+    private boolean declarationAccepted;
+    @Enumerated(value=EnumType.STRING)
+    @Column(name="priority_status")
+    private PriorityStatus priorityStatus;
+    @Temporal(value=TemporalType.DATE)
+    private Date nextFollowUp;
+    @Column(updatable=false)
+    private LocalDateTime createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdAt = LocalDateTime.now();
+    }
+
+    public Long getCustomerId() {
+        return this.customerId;
+    }
+
+    public void setCustomerId(Long customerId) {
+        this.customerId = customerId;
+    }
+
+    public String getOwnerFullName() {
+        return this.ownerFullName;
+    }
+
+    public void setOwnerFullName(String ownerFullName) {
+        this.ownerFullName = ownerFullName;
+    }
+
+    public String getBusinessName() {
+        return this.businessName;
+    }
+
+    public void setBusinessName(String businessName) {
+        this.businessName = businessName;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public String getAddress() {
+        return this.address;
+    }
+
+    public void setAddress(String address) {
+        this.address = address;
+    }
+
+    public String getLocation() {
+        return this.location;
+    }
+
+    public void setLocation(String location) {
+        this.location = location;
+    }
+
+    public String getEntityType() {
+        return this.entityType;
+    }
+
+    public void setEntityType(String entityType) {
+        this.entityType = entityType;
+    }
+
+    public String getRegistrationNumber() {
+        return this.registrationNumber;
+    }
+
+    public void setRegistrationNumber(String registrationNumber) {
+        this.registrationNumber = registrationNumber;
+    }
+
+    public String getScaleOfBusiness() {
+        return this.scaleOfBusiness;
+    }
+
+    public void setScaleOfBusiness(String scaleOfBusiness) {
+        this.scaleOfBusiness = scaleOfBusiness;
+    }
+
+    public String getServicesProvidedByEntity() {
+        return this.servicesProvidedByEntity;
+    }
+
+    public void setServicesProvidedByEntity(String servicesProvidedByEntity) {
+        this.servicesProvidedByEntity = servicesProvidedByEntity;
+    }
+
+    public String getServicesRequested() {
+        return this.servicesRequested;
+    }
+
+    public void setServicesRequested(String servicesRequested) {
+        this.servicesRequested = servicesRequested;
+    }
+
+    public Double getTotalPayment() {
+        return this.totalPayment;
+    }
+
+    public void setTotalPayment(Double totalPayment) {
+        this.totalPayment = totalPayment;
+    }
+
+    public LocalDateTime getMeetingDateTime() {
+        return this.meetingDateTime;
+    }
+
+    public void setMeetingDateTime(LocalDateTime meetingDateTime) {
+        this.meetingDateTime = meetingDateTime;
+    }
+
+    public Long getEmployeeId() {
+        return this.employeeId;
+    }
+
+    public void setEmployeeId(Long employeeId) {
+        this.employeeId = employeeId;
+    }
+
+    public Users getEmployee() {
+        return this.employee;
+    }
+
+    public void setEmployee(Users employee) {
+        this.employee = employee;
+    }
+
+    public String getOtp() {
+        return this.otp;
+    }
+
+    public void setOtp(String otp) {
+        this.otp = otp;
+    }
+
+    public LocalDateTime getOtpGeneratedTime() {
+        return this.otpGeneratedTime;
+    }
+
+    public void setOtpGeneratedTime(LocalDateTime otpGeneratedTime) {
+        this.otpGeneratedTime = otpGeneratedTime;
+    }
+
+    public LocalDateTime getOtpExpiryTime() {
+        return this.otpExpiryTime;
+    }
+
+    public void setOtpExpiryTime(LocalDateTime otpExpiryTime) {
+        this.otpExpiryTime = otpExpiryTime;
+    }
+
+    public boolean isEmailVerifiedWithOtp() {
+        return this.emailVerifiedWithOtp;
+    }
+
+    public void setEmailVerifiedWithOtp(boolean emailVerifiedWithOtp) {
+        this.emailVerifiedWithOtp = emailVerifiedWithOtp;
+    }
+
+    public String getLeadStatus() {
+        return this.leadStatus;
+    }
+
+    public void setLeadStatus(String leadStatus) {
+        this.leadStatus = leadStatus;
+    }
+
+    public boolean isDeclarationAccepted() {
+        return this.declarationAccepted;
+    }
+
+    public void setDeclarationAccepted(boolean declarationAccepted) {
+        this.declarationAccepted = declarationAccepted;
+    }
+
+    public PriorityStatus getPriorityStatus() {
+        return this.priorityStatus;
+    }
+
+    public void setPriorityStatus(PriorityStatus priorityStatus) {
+        this.priorityStatus = priorityStatus;
+    }
+
+    public Date getNextFollowUp() {
+        return this.nextFollowUp;
+    }
+
+    public void setNextFollowUp(Date nextFollowUp) {
+        this.nextFollowUp = nextFollowUp;
+    }
+
+    public String getWhatsappNumber() {
+        return this.whatsappNumber;
+    }
+
+    public void setWhatsappNumber(String whatsappNumber) {
+        this.whatsappNumber = whatsappNumber;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return this.createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Lead.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.sarg.CRM.Entity.Category;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.Temporal;
+import jakarta.persistence.TemporalType;
+import jakarta.persistence.Transient;
+import java.sql.Date;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.hibernate.annotations.CreationTimestamp;
+
+@Entity
+@Table(name="leads")
+public class Lead {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String businessOwnerName;
+    private String businessName;
+    private String registrationType;
+    @ManyToMany
+    @JoinTable(name="lead_categories", joinColumns={@JoinColumn(name="lead_id")}, inverseJoinColumns={@JoinColumn(name="category_id")})
+    private List<Category> categories;
+    @Column(unique=true, nullable=false)
+    private String email;
+    private boolean emailUsedOnce;
+    private boolean emailVerifiedWithOtp;
+    @Column(unique=true)
+    private String phone;
+    private boolean phoneUsedOnce;
+    private String whatsappNumber;
+    private String companyAddress;
+    private String registrationNumber;
+    private String scaleOfBusiness;
+    private String servicesProvidedByEntity;
+    private String servicesRequested;
+    @JsonProperty(value="employeeId")
+    @Transient
+    private Long employeeId;
+    @ManyToOne
+    @JoinColumn(name="employee_id", referencedColumnName="id")
+    @JsonIgnoreProperties(value={"email", "phone", "address", "createdAt", "updatedAt", "password", "roles"})
+    private Users employee;
+    private LocalDateTime otpGeneratedTime;
+    private String otp;
+    private LocalDateTime otpExpiryTime;
+    @CreationTimestamp
+    private LocalDateTime createdAt;
+    @Temporal(value=TemporalType.DATE)
+    private Date nextFollowUp;
+    @Column(name="last_follow_up")
+    private LocalDateTime lastFollowUp;
+    @Column(name="location_url")
+    private String locationUrl;
+    private String leadStatus;
+    private boolean declarationAccepted;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getBusinessOwnerName() {
+        return this.businessOwnerName;
+    }
+
+    public void setBusinessOwnerName(String businessOwnerName) {
+        this.businessOwnerName = businessOwnerName;
+    }
+
+    public String getBusinessName() {
+        return this.businessName;
+    }
+
+    public void setBusinessName(String businessName) {
+        this.businessName = businessName;
+    }
+
+    public String getRegistrationType() {
+        return this.registrationType;
+    }
+
+    public void setRegistrationType(String registrationType) {
+        this.registrationType = registrationType;
+    }
+
+    public List<Category> getCategories() {
+        return this.categories;
+    }
+
+    public void setCategories(List<Category> categories) {
+        this.categories = categories;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public boolean isEmailUsedOnce() {
+        return this.emailUsedOnce;
+    }
+
+    public void setEmailUsedOnce(boolean emailUsedOnce) {
+        this.emailUsedOnce = emailUsedOnce;
+    }
+
+    public boolean isEmailVerifiedWithOtp() {
+        return this.emailVerifiedWithOtp;
+    }
+
+    public void setEmailVerifiedWithOtp(boolean emailVerifiedWithOtp) {
+        this.emailVerifiedWithOtp = emailVerifiedWithOtp;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public boolean isPhoneUsedOnce() {
+        return this.phoneUsedOnce;
+    }
+
+    public void setPhoneUsedOnce(boolean phoneUsedOnce) {
+        this.phoneUsedOnce = phoneUsedOnce;
+    }
+
+    public String getWhatsappNumber() {
+        return this.whatsappNumber;
+    }
+
+    public void setWhatsappNumber(String whatsappNumber) {
+        this.whatsappNumber = whatsappNumber;
+    }
+
+    public String getCompanyAddress() {
+        return this.companyAddress;
+    }
+
+    public void setCompanyAddress(String companyAddress) {
+        this.companyAddress = companyAddress;
+    }
+
+    public String getRegistrationNumber() {
+        return this.registrationNumber;
+    }
+
+    public void setRegistrationNumber(String registrationNumber) {
+        this.registrationNumber = registrationNumber;
+    }
+
+    public String getScaleOfBusiness() {
+        return this.scaleOfBusiness;
+    }
+
+    public void setScaleOfBusiness(String scaleOfBusiness) {
+        this.scaleOfBusiness = scaleOfBusiness;
+    }
+
+    public String getServicesProvidedByEntity() {
+        return this.servicesProvidedByEntity;
+    }
+
+    public void setServicesProvidedByEntity(String servicesProvidedByEntity) {
+        this.servicesProvidedByEntity = servicesProvidedByEntity;
+    }
+
+    public String getServicesRequested() {
+        return this.servicesRequested;
+    }
+
+    public void setServicesRequested(String servicesRequested) {
+        this.servicesRequested = servicesRequested;
+    }
+
+    public Long getEmployeeId() {
+        return this.employeeId;
+    }
+
+    public void setEmployeeId(Long employeeId) {
+        this.employeeId = employeeId;
+    }
+
+    public Users getEmployee() {
+        return this.employee;
+    }
+
+    public void setEmployee(Users employee) {
+        this.employee = employee;
+        this.employeeId = employee != null ? employee.getId() : null;
+    }
+
+    public LocalDateTime getOtpGeneratedTime() {
+        return this.otpGeneratedTime;
+    }
+
+    public void setOtpGeneratedTime(LocalDateTime otpGeneratedTime) {
+        this.otpGeneratedTime = otpGeneratedTime;
+    }
+
+    public String getOtp() {
+        return this.otp;
+    }
+
+    public void setOtp(String otp) {
+        this.otp = otp;
+    }
+
+    public LocalDateTime getOtpExpiryTime() {
+        return this.otpExpiryTime;
+    }
+
+    public void setOtpExpiryTime(LocalDateTime otpExpiryTime) {
+        this.otpExpiryTime = otpExpiryTime;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return this.createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public Date getNextFollowUp() {
+        return this.nextFollowUp;
+    }
+
+    public void setNextFollowUp(Date nextFollowUp) {
+        this.nextFollowUp = nextFollowUp;
+    }
+
+    public String getLocationUrl() {
+        return this.locationUrl;
+    }
+
+    public void setLocationUrl(String locationUrl) {
+        this.locationUrl = locationUrl;
+    }
+
+    public String getLeadStatus() {
+        return this.leadStatus;
+    }
+
+    public void setLeadStatus(String leadStatus) {
+        this.leadStatus = leadStatus;
+    }
+
+    public boolean isDeclarationAccepted() {
+        return this.declarationAccepted;
+    }
+
+    public void setDeclarationAccepted(boolean declarationAccepted) {
+        this.declarationAccepted = declarationAccepted;
+    }
+
+    public LocalDateTime getLastFollowUp() {
+        return this.lastFollowUp;
+    }
+
+    public void setLastFollowUp(LocalDateTime lastFollowUp) {
+        this.lastFollowUp = lastFollowUp;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/SalesCampaign.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.sarg.CRM.Entity.SalesCustomer;
+import com.sarg.CRM.Entity.SalesLead;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import java.util.Date;
+import java.util.List;
+
+@Entity
+@Table(name="sales_campaign")
+public class SalesCampaign {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String name;
+    private String type;
+    private double budget;
+    private Date startDate;
+    private Date endDate;
+    private String description;
+    private String goal;
+    private int totalClicks;
+    private int leadGenerated;
+    private int customersConverted;
+    @JsonIgnore
+    @OneToMany(mappedBy="campaign", cascade={CascadeType.ALL})
+    private List<SalesLead> salesLead;
+    @JsonIgnore
+    @OneToMany(mappedBy="campaign", cascade={CascadeType.ALL})
+    private List<SalesCustomer> salesCustomer;
+
+    public SalesCampaign(Long id, String name, String type, double budget, Date startDate, Date endDate, String description, String goal, int totalClicks, int leadGenerated, int customersConverted, List<SalesLead> salesLead, List<SalesCustomer> salesCustomer) {
+        this.id = id;
+        this.name = name;
+        this.type = type;
+        this.budget = budget;
+        this.startDate = startDate;
+        this.endDate = endDate;
+        this.description = description;
+        this.goal = goal;
+        this.totalClicks = totalClicks;
+        this.leadGenerated = leadGenerated;
+        this.customersConverted = customersConverted;
+        this.salesLead = salesLead;
+        this.salesCustomer = salesCustomer;
+    }
+
+    public SalesCampaign() {
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getType() {
+        return this.type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public double getBudget() {
+        return this.budget;
+    }
+
+    public void setBudget(double budget) {
+        this.budget = budget;
+    }
+
+    public Date getStartDate() {
+        return this.startDate;
+    }
+
+    public void setStartDate(Date startDate) {
+        this.startDate = startDate;
+    }
+
+    public Date getEndDate() {
+        return this.endDate;
+    }
+
+    public void setEndDate(Date endDate) {
+        this.endDate = endDate;
+    }
+
+    public String getDescription() {
+        return this.description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getGoal() {
+        return this.goal;
+    }
+
+    public void setGoal(String goal) {
+        this.goal = goal;
+    }
+
+    public int getTotalClicks() {
+        return this.totalClicks;
+    }
+
+    public void setTotalClicks(int totalClicks) {
+        this.totalClicks = totalClicks;
+    }
+
+    public int getLeadGenerated() {
+        return this.leadGenerated;
+    }
+
+    public void setLeadGenerated(int leadGenerated) {
+        this.leadGenerated = leadGenerated;
+    }
+
+    public int getCustomersConverted() {
+        return this.customersConverted;
+    }
+
+    public void setCustomersConverted(int customersConverted) {
+        this.customersConverted = customersConverted;
+    }
+
+    public List<SalesLead> getSalesLead() {
+        return this.salesLead;
+    }
+
+    public void setSalesLead(List<SalesLead> salesLead) {
+        this.salesLead = salesLead;
+    }
+
+    public List<SalesCustomer> getSalesCustomer() {
+        return this.salesCustomer;
+    }
+
+    public void setSalesCustomer(List<SalesCustomer> salesCustomer) {
+        this.salesCustomer = salesCustomer;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/SalesCustomer.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.SalesCampaign;
+import com.sarg.CRM.Entity.SalesCustomerInteraction;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import java.sql.Date;
+import java.util.List;
+
+@Entity
+@Table(name="sales_customers")
+public class SalesCustomer {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String name;
+    private String lastPurchaseDate;
+    private Double totalSpend;
+    private String loyaltyStatus;
+    private String priority;
+    private Date nextFollowUp;
+    private String email;
+    private String phone;
+    private String company;
+    @OneToMany(mappedBy="customer", cascade={CascadeType.ALL}, orphanRemoval=true)
+    private List<SalesCustomerInteraction> interactions;
+    @ManyToOne
+    @JoinColumn(name="sales_campaign_id")
+    private SalesCampaign campaign;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getLastPurchaseDate() {
+        return this.lastPurchaseDate;
+    }
+
+    public void setLastPurchaseDate(String lastPurchaseDate) {
+        this.lastPurchaseDate = lastPurchaseDate;
+    }
+
+    public Double getTotalSpend() {
+        return this.totalSpend;
+    }
+
+    public void setTotalSpend(Double totalSpend) {
+        this.totalSpend = totalSpend;
+    }
+
+    public String getLoyaltyStatus() {
+        return this.loyaltyStatus;
+    }
+
+    public void setLoyaltyStatus(String loyaltyStatus) {
+        this.loyaltyStatus = loyaltyStatus;
+    }
+
+    public String getPriority() {
+        return this.priority;
+    }
+
+    public void setPriority(String priority) {
+        this.priority = priority;
+    }
+
+    public Date getNextFollowUp() {
+        return this.nextFollowUp;
+    }
+
+    public void setNextFollowUp(Date nextFollowUp) {
+        this.nextFollowUp = nextFollowUp;
+    }
+
+    public SalesCampaign getCampaign() {
+        return this.campaign;
+    }
+
+    public void setCampaign(SalesCampaign campaign) {
+        this.campaign = campaign;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public String getCompany() {
+        return this.company;
+    }
+
+    public void setCompany(String company) {
+        this.company = company;
+    }
+
+    public List<SalesCustomerInteraction> getInteractions() {
+        return this.interactions;
+    }
+
+    public void setInteractions(List<SalesCustomerInteraction> interactions) {
+        this.interactions = interactions;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/SalesCustomerInteraction.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.sarg.CRM.Entity.SalesCustomer;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.util.Date;
+
+@Entity
+@Table(name="customer_interactions")
+public class SalesCustomerInteraction {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne
+    @JoinColumn(name="customer_id", nullable=false)
+    @JsonIgnore
+    private SalesCustomer customer;
+    private String type;
+    private String notes;
+    private Date interactionDate;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public SalesCustomer getCustomer() {
+        return this.customer;
+    }
+
+    public void setCustomer(SalesCustomer customer) {
+        this.customer = customer;
+    }
+
+    public String getType() {
+        return this.type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public String getNotes() {
+        return this.notes;
+    }
+
+    public void setNotes(String notes) {
+        this.notes = notes;
+    }
+
+    public Date getInteractionDate() {
+        return this.interactionDate;
+    }
+
+    public void setInteractionDate(Date interactionDate) {
+        this.interactionDate = interactionDate;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/SalesData.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.Project;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.Month;
+
+@Entity
+@Table(name="sales_data")
+public class SalesData {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne(fetch=FetchType.LAZY)
+    @JoinColumn(name="project_id", nullable=false)
+    private Project project;
+    private String productName;
+    @Enumerated(value=EnumType.STRING)
+    private Month month;
+    private double actualSales;
+    private double targetSales;
+
+    public double getSalesRatio() {
+        if (this.targetSales == 0.0) {
+            return 0.0;
+        }
+        return this.actualSales / this.targetSales * 100.0;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Project getProject() {
+        return this.project;
+    }
+
+    public void setProject(Project project) {
+        this.project = project;
+    }
+
+    public String getProductName() {
+        return this.productName;
+    }
+
+    public void setProductName(String productName) {
+        this.productName = productName;
+    }
+
+    public Month getMonth() {
+        return this.month;
+    }
+
+    public void setMonth(Month month) {
+        this.month = month;
+    }
+
+    public double getActualSales() {
+        return this.actualSales;
+    }
+
+    public void setActualSales(double actualSales) {
+        this.actualSales = actualSales;
+    }
+
+    public double getTargetSales() {
+        return this.targetSales;
+    }
+
+    public void setTargetSales(double targetSales) {
+        this.targetSales = targetSales;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/SalesLead.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.SalesCampaign;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.sql.Date;
+
+@Entity
+@Table(name="sales_leads")
+public class SalesLead {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String name;
+    private String email;
+    private String phone;
+    private String source;
+    private String accountHandler;
+    private String status;
+    private Date nextFollowUp;
+    @ManyToOne
+    @JoinColumn(name="sales_campaign_id")
+    private SalesCampaign campaign;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getPhone() {
+        return this.phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
+    }
+
+    public String getSource() {
+        return this.source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
+    }
+
+    public String getAccountHandler() {
+        return this.accountHandler;
+    }
+
+    public void setAccountHandler(String accountHandler) {
+        this.accountHandler = accountHandler;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public Date getNextFollowUp() {
+        return this.nextFollowUp;
+    }
+
+    public void setNextFollowUp(Date nextFollowUp) {
+        this.nextFollowUp = nextFollowUp;
+    }
+
+    public SalesCampaign getCampaign() {
+        return this.campaign;
+    }
+
+    public void setCampaign(SalesCampaign campaign) {
+        this.campaign = campaign;
+    }
+}
+
+// ===== com/sarg/CRM/Repository/CustomerRepo.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.DTO.CustomerResponseDTO;
+import com.sarg.CRM.Entity.Customer;
+import jakarta.transaction.Transactional;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface CustomerRepo
+extends JpaRepository<Customer, Long> {
+    public Optional<Customer> findByOwnerFullName(String var1);
+
+    public Optional<Customer> findByEmailIgnoreCase(String var1);
+
+    public Optional<Customer> findByEmail(String var1);
+
+    public Optional<Customer> findByPhone(String var1);
+
+    public Optional<Customer> findByBusinessName(String var1);
+
+    public boolean existsByPhone(String var1);
+
+    public boolean existsByEmail(String var1);
+
+    public List<Customer> findByEmployee_IdEquals(Long var1);
+
+    @Query(value="SELECT new com.sarg.CRM.DTO.CustomerResponseDTO(c) FROM Customer c WHERE c.customerId = :id")
+    public CustomerResponseDTO getCustomerDetailsById(Long var1);
+
+    @Query(value="SELECT c FROM Customer c JOIN Project p ON c.id = p.customer.id GROUP BY c.id HAVING SUM(p.receviedAmount) < c.totalPayment")
+    public List<Customer> findCustomersWithPendingPayments();
+
+    public List<Customer> findByCustomerId(Long var1);
+
+    @Modifying
+    @Transactional
+    @Query(value="UPDATE Customer c SET c.employee = null WHERE c.employee.id = :userId")
+    public void detachUserFromCustomers(@Param(value="userId") Long var1);
+}
+
+// ===== com/sarg/CRM/Repository/LeadRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Lead;
+import java.util.Date;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface LeadRepository
+extends JpaRepository<Lead, Long> {
+    public List<Lead> findByBusinessOwnerNameContainingIgnoreCase(String var1);
+
+    public List<Lead> findByEmployee_IdEquals(Long var1);
+
+    public List<Lead> findByNextFollowUp(Date var1);
+
+    public Optional<Lead> findByEmailIgnoreCase(String var1);
+
+    public List<Lead> findByNextFollowUpAfter(Date var1);
+
+    public List<Lead> findByBusinessNameContainingIgnoreCase(String var1);
+
+    @Query(value="SELECT l FROM Lead l WHERE DATE(l.createdAt) = DATE(:selectedDate)")
+    public List<Lead> findLeadsByDate(Date var1);
+
+    @Query(value="SELECT COUNT(l) FROM Lead l")
+    public long getTotalLeads();
+
+    public boolean existsByPhoneAndIdNot(String var1, Long var2);
+
+    public boolean existsByEmail(String var1);
+
+    public boolean existsByPhone(String var1);
+}
+
+// ===== com/sarg/CRM/Repository/SalesCampaignRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.SalesCampaign;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface SalesCampaignRepository
+extends JpaRepository<SalesCampaign, Long> {
+}
+
+// ===== com/sarg/CRM/Repository/SalesCustomerInteractionRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.SalesCustomerInteraction;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface SalesCustomerInteractionRepository
+extends JpaRepository<SalesCustomerInteraction, Long> {
+    public List<SalesCustomerInteraction> findByCustomerId(Long var1);
+}
+
+// ===== com/sarg/CRM/Repository/SalesCustomerRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.SalesCustomer;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface SalesCustomerRepository
+extends JpaRepository<SalesCustomer, Long> {
+}
+
+// ===== com/sarg/CRM/Repository/SalesDataRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.SalesData;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface SalesDataRepository
+extends JpaRepository<SalesData, Long> {
+    public List<SalesData> findByProjectId(Long var1);
+
+    public List<SalesData> findByProject_Id(Long var1);
+}
+
+// ===== com/sarg/CRM/Repository/SalesLeadRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.SalesLead;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface SalesLeadRepository
+extends JpaRepository<SalesLead, Long> {
+    @Query(value="SELECT COUNT(l) FROM SalesLead l")
+    public long getTotalLeads();
+
+    @Query(value="SELECT l.campaign.type, COUNT(l) FROM SalesLead l GROUP BY l.campaign.type")
+    public List<Object[]> countLeadsByCampaignType();
+
+    @Query(value="SELECT l FROM SalesLead l WHERE l.nextFollowUp = :selectedDate")
+    public List<SalesLead> findLeadsByDate(@Param(value="selectedDate") Date var1);
+
+    @Query(value="SELECT l.source AS source, COUNT(l) AS count FROM SalesLead l GROUP BY l.source")
+    public List<Map<String, Object>> countLeadsBySource();
+}
+
+// ===== com/sarg/CRM/Repository/ServicesRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.CompanyServices;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface ServicesRepository
+extends JpaRepository<CompanyServices, Long> {
+}
+
+// ===== com/sarg/CRM/Service/CustomerReportService.java =====
+package com.sarg.CRM.Service;
+
+import com.itextpdf.io.image.ImageData;
+import com.itextpdf.io.image.ImageDataFactory;
+import com.itextpdf.kernel.colors.ColorConstants;
+import com.itextpdf.kernel.events.Event;
+import com.itextpdf.kernel.events.IEventHandler;
+import com.itextpdf.kernel.events.PdfDocumentEvent;
+import com.itextpdf.kernel.geom.Rectangle;
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
+import com.itextpdf.kernel.pdf.extgstate.PdfExtGState;
+import com.itextpdf.layout.Canvas;
+import com.itextpdf.layout.Document;
+import com.itextpdf.layout.borders.Border;
+import com.itextpdf.layout.borders.SolidBorder;
+import com.itextpdf.layout.element.Cell;
+import com.itextpdf.layout.element.IBlockElement;
+import com.itextpdf.layout.element.Image;
+import com.itextpdf.layout.element.Paragraph;
+import com.itextpdf.layout.element.Table;
+import com.itextpdf.layout.properties.TextAlignment;
+import com.itextpdf.layout.properties.UnitValue;
+import com.sarg.CRM.Entity.Customer;
+import com.sarg.CRM.Repository.CustomerRepo;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CustomerReportService {
+    @Autowired
+    private CustomerRepo customerRepo;
+
+    private String safe(String value) {
+        return value != null ? value : "N/A";
+    }
+
+    public ByteArrayInputStream generateCustomerReportById(Long id) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PdfWriter writer = new PdfWriter((OutputStream)out);
+        PdfDocument pdfDoc = new PdfDocument(writer);
+        Document document = new Document(pdfDoc);
+        pdfDoc.addEventHandler("EndPdfPage", (IEventHandler)new WatermarkEventHandler());
+        this.addHeader(document);
+        document.add((IBlockElement)((Paragraph)((Paragraph)new Paragraph("Customer Report").setBold()).setFontSize(18.0f)).setTextAlignment(TextAlignment.CENTER));
+        document.add((IBlockElement)new Paragraph("\n"));
+        Optional optionalCustomer = this.customerRepo.findById(id);
+        if (optionalCustomer.isPresent()) {
+            Customer customer = (Customer)optionalCustomer.get();
+            Table table = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 3.0f, 6.0f})).useAllAvailableWidth();
+            table.addHeaderCell(this.headerCell("Sr.No"));
+            table.addHeaderCell(this.headerCell("Field"));
+            table.addHeaderCell(this.headerCell("Value"));
+            AtomicInteger counter = new AtomicInteger(1);
+            this.addRow(table, counter, "Customer ID", String.valueOf(customer.getCustomerId()));
+            this.addRow(table, counter, "Owner Full Name", this.safe(customer.getOwnerFullName()));
+            this.addRow(table, counter, "Business Name", this.safe(customer.getBusinessName()));
+            this.addRow(table, counter, "Email", this.safe(customer.getEmail()));
+            this.addRow(table, counter, "Phone", this.safe(customer.getPhone()));
+            this.addRow(table, counter, "Whatsapp Number", this.safe(customer.getWhatsappNumber()));
+            this.addRow(table, counter, "Address", this.safe(customer.getAddress()));
+            this.addRow(table, counter, "Location", this.safe(customer.getLocation()));
+            this.addRow(table, counter, "Entity Type", this.safe(customer.getEntityType()));
+            this.addRow(table, counter, "Registration Number", this.safe(customer.getRegistrationNumber()));
+            this.addRow(table, counter, "Scale of Business", this.safe(customer.getScaleOfBusiness()));
+            this.addRow(table, counter, "Services Provided", this.safe(customer.getServicesProvidedByEntity()));
+            this.addRow(table, counter, "Services Requested", this.safe(customer.getServicesRequested()));
+            this.addRow(table, counter, "Total Payment", customer.getTotalPayment() != null ? String.valueOf(customer.getTotalPayment()) : "0.0");
+            this.addRow(table, counter, "Lead Status", this.safe(customer.getLeadStatus()));
+            this.addRow(table, counter, "Priority Status", customer.getPriorityStatus() != null ? customer.getPriorityStatus().name() : "N/A");
+            this.addRow(table, counter, "Declaration Accepted", String.valueOf(customer.isDeclarationAccepted()));
+            this.addRow(table, counter, "Created At", customer.getCreatedAt() != null ? customer.getCreatedAt().toString() : "N/A");
+            document.add((IBlockElement)table);
+        } else {
+            document.add((IBlockElement)((Paragraph)((Paragraph)new Paragraph("No Customer found with ID: " + id).setFontSize(14.0f)).setBold()).setTextAlignment(TextAlignment.CENTER));
+        }
+        document.close();
+        return new ByteArrayInputStream(out.toByteArray());
+    }
+
+    public ByteArrayInputStream generateCustomerReport() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PdfWriter writer = new PdfWriter((OutputStream)out);
+        PdfDocument pdfDoc = new PdfDocument(writer);
+        Document document = new Document(pdfDoc);
+        pdfDoc.addEventHandler("EndPdfPage", (IEventHandler)new WatermarkEventHandler());
+        this.addHeader(document);
+        document.add((IBlockElement)((Paragraph)((Paragraph)new Paragraph("Customer Report").setBold()).setFontSize(18.0f)).setTextAlignment(TextAlignment.CENTER));
+        document.add((IBlockElement)new Paragraph("\n"));
+        List customers = this.customerRepo.findAll();
+        if (customers.isEmpty()) {
+            document.add((IBlockElement)((Paragraph)((Paragraph)new Paragraph("No customers found.").setFontSize(14.0f)).setBold()).setTextAlignment(TextAlignment.CENTER));
+        } else {
+            String[] headers;
+            Table table = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 3.0f, 3.0f, 3.0f, 3.0f})).useAllAvailableWidth();
+            for (String h : headers = new String[]{"Sr.No", "Customer Name", "Phone", "Services Requested", "Total Payment"}) {
+                table.addHeaderCell(this.headerCell(h));
+            }
+            AtomicInteger counter = new AtomicInteger(1);
+            for (Customer customer : customers) {
+                table.addCell(this.bodyCell(String.valueOf(counter.getAndIncrement())));
+                table.addCell(this.bodyCell(this.safe(customer.getOwnerFullName())));
+                table.addCell(this.bodyCell(this.safe(customer.getPhone())));
+                table.addCell(this.bodyCell(this.safe(customer.getServicesRequested())));
+                table.addCell(this.bodyCell(customer.getTotalPayment() != null ? String.valueOf(customer.getTotalPayment()) : "0.0"));
+            }
+            document.add((IBlockElement)table);
+        }
+        document.close();
+        return new ByteArrayInputStream(out.toByteArray());
+    }
+
+    private void addRow(Table table, AtomicInteger counter, String field, String value) {
+        table.addCell(this.bodyCell(String.valueOf(counter.getAndIncrement())));
+        table.addCell(this.bodyCell(field));
+        table.addCell(this.bodyCell(value));
+    }
+
+    private Cell headerCell(String text) {
+        return (Cell)((Cell)new Cell().add((IBlockElement)new Paragraph(text).setBold()).setBackgroundColor(ColorConstants.LIGHT_GRAY)).setTextAlignment(TextAlignment.CENTER);
+    }
+
+    private Cell bodyCell(String text) {
+        return (Cell)((Cell)new Cell().add((IBlockElement)new Paragraph(text)).setTextAlignment(TextAlignment.CENTER)).setBorder((Border)new SolidBorder(1.0f));
+    }
+
+    private void addHeader(Document document) {
+        float[] columnWidths = new float[]{1.0f, 3.0f};
+        Table headerTable = new Table(columnWidths);
+        headerTable.setWidth(UnitValue.createPercentValue((float)100.0f));
+        try {
+            ClassPathResource logoResource = new ClassPathResource("static/Images/logo.png");
+            ImageData logoData = ImageDataFactory.create((byte[])logoResource.getInputStream().readAllBytes());
+            Image logo = new Image(logoData).scaleToFit(80.0f, 80.0f);
+            headerTable.addCell((Cell)new Cell().add(logo).setBorder(null));
+        }
+        catch (Exception e) {
+            headerTable.addCell((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph("Logo Missing")).setBorder(null)).setTextAlignment(TextAlignment.LEFT));
+        }
+        Paragraph companyInfo = (Paragraph)((Paragraph)new Paragraph("Sargsoftech Pvt. Ltd.\nShreya Hub, Office no 13, Pari Chowk, Mokarwadi,\nNarhe, Pune, Maharashtra 411041").setTextAlignment(TextAlignment.RIGHT)).setFontSize(10.0f);
+        headerTable.addCell((Cell)new Cell().add((IBlockElement)companyInfo).setBorder(null));
+        document.add((IBlockElement)headerTable);
+        document.add((IBlockElement)new Paragraph("\n"));
+    }
+
+    private static class WatermarkEventHandler
+    implements IEventHandler {
+        private WatermarkEventHandler() {
+        }
+
+        public void handleEvent(Event event) {
+            PdfDocumentEvent docEvent = (PdfDocumentEvent)event;
+            PdfDocument pdfDoc = docEvent.getDocument();
+            PdfPage page = docEvent.getPage();
+            Rectangle pageSize = page.getPageSize();
+            PdfCanvas pdfCanvas = new PdfCanvas(page.newContentStreamAfter(), page.getResources(), pdfDoc);
+            try {
+                ClassPathResource watermarkResource = new ClassPathResource("static/Images/watermark.png");
+                ImageData imageData = ImageDataFactory.create((byte[])watermarkResource.getInputStream().readAllBytes());
+                Image image = new Image(imageData);
+                float imageWidth = pageSize.getWidth() * 0.9f;
+                float imageHeight = pageSize.getHeight() * 0.5f;
+                image.scaleAbsolute(imageWidth, imageHeight);
+                float x = (pageSize.getWidth() - imageWidth) / 2.0f;
+                float y = (pageSize.getHeight() - imageHeight) / 2.0f;
+                image.setFixedPosition(x, y);
+                PdfExtGState gs1 = new PdfExtGState().setFillOpacity(0.15f);
+                pdfCanvas.saveState();
+                pdfCanvas.setExtGState(gs1);
+                new Canvas(pdfCanvas, page.getPageSize()).add(image);
+                pdfCanvas.restoreState();
+            }
+            catch (IOException iOException) {
+                // empty catch block
+            }
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/CustomerServ.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.Customer;
+import com.sarg.CRM.Repository.CustomerRepo;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CustomerServ {
+    @Autowired
+    private CustomerRepo customerRepo;
+
+    public Customer addCustomer(Customer customer) {
+        return (Customer)this.customerRepo.save(customer);
+    }
+
+    public List<Customer> getAllCustomer() {
+        return this.customerRepo.findAll();
+    }
+
+    public List<Customer> findCustomersWithPendingPayments() {
+        return this.customerRepo.findCustomersWithPendingPayments();
+    }
+}
+
+// ===== com/sarg/CRM/Service/CustomerService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.CustomerResponseDTO;
+import com.sarg.CRM.Entity.Customer;
+import java.util.List;
+import org.springframework.http.ResponseEntity;
+
+public interface CustomerService {
+    public Customer saveCustomer(Customer var1);
+
+    public List<CustomerResponseDTO> getAllCustomers();
+
+    public CustomerResponseDTO getCustomerDetailsById(Long var1);
+
+    public Customer updateCustomer(Long var1, Customer var2);
+
+    public void deleteCustomer(Long var1);
+
+    public boolean existsByPhoneOrEmail(String var1, String var2);
+
+    public ResponseEntity<String> sendOtpBeforeRegistration(String var1);
+
+    public ResponseEntity<String> verifyOtp(String var1, String var2);
+
+    public List<Customer> findCustomersWithPendingPayments();
+}
+
+// ===== com/sarg/CRM/Service/CustomerServiceImpl.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.CustomerResponseDTO;
+import com.sarg.CRM.Entity.Customer;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.CustomerRepo;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.CustomerService;
+import com.sarg.CRM.Service.GmailService;
+import jakarta.persistence.EntityNotFoundException;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CustomerServiceImpl
+implements CustomerService {
+    @Autowired
+    private CustomerRepo customerRepo;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private GmailService gmailService;
+
+    @Override
+    public Customer saveCustomer(Customer customer) {
+        if (customer.getEmployeeId() != null) {
+            Users emp = (Users)this.userRepo.findById(customer.getEmployeeId()).orElseThrow(() -> new EntityNotFoundException("Employee not found"));
+            customer.setEmployee(emp);
+        }
+        return (Customer)this.customerRepo.save(customer);
+    }
+
+    @Override
+    public List<CustomerResponseDTO> getAllCustomers() {
+        return this.customerRepo.findAll().stream().map(CustomerResponseDTO::new).collect(Collectors.toList());
+    }
+
+    @Override
+    public CustomerResponseDTO getCustomerDetailsById(Long id) {
+        Customer customer = (Customer)this.customerRepo.findById(id).orElseThrow(() -> new EntityNotFoundException("Customer not found with ID: " + id));
+        return new CustomerResponseDTO(customer);
+    }
+
+    @Override
+    public boolean existsByPhoneOrEmail(String phone, String email) {
+        return this.customerRepo.existsByPhone(phone) || this.customerRepo.existsByEmail(email);
+    }
+
+    @Override
+    public Customer updateCustomer(Long id, Customer updatedCustomer) {
+        Customer customer = (Customer)this.customerRepo.findById(id).orElseThrow(() -> new EntityNotFoundException("Customer not found with ID: " + id));
+        customer.setTotalPayment(updatedCustomer.getTotalPayment());
+        customer.setPriorityStatus(updatedCustomer.getPriorityStatus());
+        return (Customer)this.customerRepo.save(customer);
+    }
+
+    @Override
+    public void deleteCustomer(Long id) {
+        this.customerRepo.deleteById(id);
+    }
+
+    @Override
+    public List<Customer> findCustomersWithPendingPayments() {
+        return this.customerRepo.findCustomersWithPendingPayments();
+    }
+
+    @Override
+    public ResponseEntity<String> sendOtpBeforeRegistration(String email) {
+        if (this.customerRepo.existsByEmail(email)) {
+            return ResponseEntity.badRequest().body((Object)"\u274c Email already registered.");
+        }
+        String otp = String.format("%06d", new Random().nextInt(999999));
+        Customer customer = new Customer();
+        customer.setEmail(email);
+        customer.setOtp(otp);
+        customer.setOtpGeneratedTime(LocalDateTime.now());
+        customer.setOtpExpiryTime(LocalDateTime.now().plusMinutes(5L));
+        customer.setEmailVerifiedWithOtp(false);
+        this.customerRepo.save(customer);
+        this.gmailService.sendOtpEmail(email, otp);
+        return ResponseEntity.ok((Object)("\u2705 OTP sent to " + email + ". Please verify."));
+    }
+
+    @Override
+    public ResponseEntity<String> verifyOtp(String email, String otp) {
+        Optional<Customer> opt = this.customerRepo.findByEmailIgnoreCase(email);
+        if (opt.isEmpty()) {
+            return ResponseEntity.badRequest().body((Object)"\u274c Email not found.");
+        }
+        Customer customer = opt.get();
+        if (customer.getOtpExpiryTime() == null || customer.getOtpExpiryTime().isBefore(LocalDateTime.now())) {
+            return ResponseEntity.badRequest().body((Object)"\u274c OTP expired. Please request again.");
+        }
+        if (!customer.getOtp().equals(otp)) {
+            return ResponseEntity.badRequest().body((Object)"\u274c Invalid OTP.");
+        }
+        customer.setEmailVerifiedWithOtp(true);
+        this.customerRepo.save(customer);
+        return ResponseEntity.ok((Object)"\u2705 Email verified successfully.");
+    }
+}
+
+// ===== com/sarg/CRM/Service/GooglePlaceService.java =====
+package com.sarg.CRM.Service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sarg.CRM.DTO.GooglePlaceResponseDto;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class GooglePlaceService {
+    @Value(value="${google.api.key}")
+    private String googleApiKey;
+
+    public GooglePlaceResponseDto getCompanyDetails(String input) {
+        try {
+            String encodedQuery = URLEncoder.encode(input, StandardCharsets.UTF_8);
+            String url = "https://maps.googleapis.com/maps/Sarg/api/place/findplacefromtext/json?input=" + encodedQuery + "&inputtype=textquery&fields=name,formatted_address&key=" + this.googleApiKey;
+            RestTemplate restTemplate = new RestTemplate();
+            String json = (String)restTemplate.getForObject(url, String.class, new Object[0]);
+            System.out.println("Google API raw response: " + json);
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree(json);
+            JsonNode candidates = root.path("candidates");
+            if (candidates.isArray() && candidates.size() > 0) {
+                JsonNode first = candidates.get(0);
+                String name = first.path("name").asText();
+                String address = first.path("formatted_address").asText();
+                return new GooglePlaceResponseDto(name, address);
+            }
+            return null;
+        }
+        catch (Exception e) {
+            System.err.println("Google Place API error: " + e.getMessage());
+            throw new RuntimeException("Google Place API failed: " + e.getMessage());
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/LeadReportService.java =====
+package com.sarg.CRM.Service;
+
+import com.itextpdf.io.image.ImageData;
+import com.itextpdf.io.image.ImageDataFactory;
+import com.itextpdf.kernel.colors.ColorConstants;
+import com.itextpdf.kernel.events.Event;
+import com.itextpdf.kernel.events.IEventHandler;
+import com.itextpdf.kernel.events.PdfDocumentEvent;
+import com.itextpdf.kernel.geom.Rectangle;
+import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.PdfWriter;
+import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
+import com.itextpdf.kernel.pdf.extgstate.PdfExtGState;
+import com.itextpdf.layout.Canvas;
+import com.itextpdf.layout.Document;
+import com.itextpdf.layout.borders.Border;
+import com.itextpdf.layout.borders.SolidBorder;
+import com.itextpdf.layout.element.Cell;
+import com.itextpdf.layout.element.IBlockElement;
+import com.itextpdf.layout.element.Image;
+import com.itextpdf.layout.element.Paragraph;
+import com.itextpdf.layout.element.Table;
+import com.itextpdf.layout.properties.TextAlignment;
+import com.itextpdf.layout.properties.UnitValue;
+import com.itextpdf.layout.properties.VerticalAlignment;
+import com.sarg.CRM.Entity.Category;
+import com.sarg.CRM.Entity.Lead;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.time.format.DateTimeFormatter;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Service;
+
+@Service
+public class LeadReportService {
+    private String safe(String value) {
+        return value != null ? value : "N/A";
+    }
+
+    public ByteArrayInputStream generateLeadReport(Lead lead) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PdfWriter writer = new PdfWriter((OutputStream)out);
+        PdfDocument pdfDoc = new PdfDocument(writer);
+        Document document = new Document(pdfDoc);
+        pdfDoc.addEventHandler("EndPdfPage", (IEventHandler)new WatermarkEventHandler());
+        float[] columnWidths = new float[]{1.0f, 3.0f};
+        Table headerTable = new Table(columnWidths);
+        headerTable.setWidth(UnitValue.createPercentValue((float)100.0f));
+        Image logo = this.loadImageFromClasspath("static/Images/logo.png", 80.0f, 80.0f);
+        headerTable.addCell((Cell)((Cell)((Cell)new Cell().add(logo).setBorder(Border.NO_BORDER)).setTextAlignment(TextAlignment.LEFT)).setVerticalAlignment(VerticalAlignment.TOP));
+        Paragraph companyInfo = (Paragraph)((Paragraph)new Paragraph("Sargsoftech Pvt. Ltd.\nShreya Hub, Office no 13, Pari Chowk, Mokarwadi,\nNarhe, Pune, Maharashtra 411041").setTextAlignment(TextAlignment.RIGHT)).setFontSize(10.0f);
+        headerTable.addCell((Cell)((Cell)((Cell)new Cell().add((IBlockElement)companyInfo).setBorder(Border.NO_BORDER)).setTextAlignment(TextAlignment.RIGHT)).setVerticalAlignment(VerticalAlignment.TOP));
+        document.add((IBlockElement)headerTable);
+        document.add((IBlockElement)new Paragraph("\n"));
+        document.add((IBlockElement)((Paragraph)((Paragraph)new Paragraph("Lead Report").setBold()).setFontSize(18.0f)).setTextAlignment(TextAlignment.CENTER));
+        document.add((IBlockElement)new Paragraph("\n"));
+        Table table = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 3.0f, 6.0f})).useAllAvailableWidth();
+        table.addHeaderCell((Cell)((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph("Sr.No").setBold()).setBackgroundColor(ColorConstants.LIGHT_GRAY)).setTextAlignment(TextAlignment.CENTER)).setBorder((Border)new SolidBorder(1.0f)));
+        table.addHeaderCell((Cell)((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph("Field").setBold()).setBackgroundColor(ColorConstants.LIGHT_GRAY)).setTextAlignment(TextAlignment.CENTER)).setBorder((Border)new SolidBorder(1.0f)));
+        table.addHeaderCell((Cell)((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph("Value").setBold()).setBackgroundColor(ColorConstants.LIGHT_GRAY)).setTextAlignment(TextAlignment.CENTER)).setBorder((Border)new SolidBorder(1.0f)));
+        DateTimeFormatter dtf = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+        AtomicInteger counter = new AtomicInteger(1);
+        this.addRow(table, counter, "Lead ID", String.valueOf(lead.getId()));
+        this.addRow(table, counter, "Business Owner", lead.getBusinessOwnerName());
+        this.addRow(table, counter, "Business Name", lead.getBusinessName());
+        this.addRow(table, counter, "Registration Type", lead.getRegistrationType());
+        String categories = lead.getCategories() != null && !lead.getCategories().isEmpty() ? lead.getCategories().stream().map(Category::getName).collect(Collectors.joining(", ")) : "N/A";
+        this.addRow(table, counter, "Categories", categories);
+        this.addRow(table, counter, "Email", lead.getEmail());
+        this.addRow(table, counter, "Phone", lead.getPhone());
+        this.addRow(table, counter, "Whatsapp Number", lead.getWhatsappNumber());
+        this.addRow(table, counter, "Company Address", lead.getCompanyAddress());
+        this.addRow(table, counter, "Registration Number", lead.getRegistrationNumber());
+        this.addRow(table, counter, "Scale Of Business", lead.getScaleOfBusiness());
+        this.addRow(table, counter, "Services Provided", lead.getServicesProvidedByEntity());
+        this.addRow(table, counter, "Services Requested", lead.getServicesRequested());
+        this.addRow(table, counter, "Created At", lead.getCreatedAt() != null ? dtf.format(lead.getCreatedAt()) : "N/A");
+        this.addRow(table, counter, "Next Follow-Up", lead.getNextFollowUp() != null ? lead.getNextFollowUp().toString() : "N/A");
+        this.addRow(table, counter, "Last Follow-Up", lead.getLastFollowUp() != null ? dtf.format(lead.getLastFollowUp()) : "N/A");
+        this.addRow(table, counter, "Location URL", lead.getLocationUrl());
+        this.addRow(table, counter, "Lead Status", lead.getLeadStatus());
+        this.addRow(table, counter, "Declaration Accepted", String.valueOf(lead.isDeclarationAccepted()));
+        document.add((IBlockElement)table);
+        document.close();
+        return new ByteArrayInputStream(out.toByteArray());
+    }
+
+    public ByteArrayInputStream generateAllLeadsReport(Iterable<Lead> leads) throws Exception {
+        String[] headers;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PdfWriter writer = new PdfWriter((OutputStream)out);
+        PdfDocument pdfDoc = new PdfDocument(writer);
+        Document document = new Document(pdfDoc);
+        pdfDoc.addEventHandler("EndPdfPage", (IEventHandler)new WatermarkEventHandler());
+        this.addHeader(document);
+        document.add((IBlockElement)((Paragraph)((Paragraph)new Paragraph("Lead Report").setBold()).setFontSize(18.0f)).setTextAlignment(TextAlignment.CENTER));
+        document.add((IBlockElement)new Paragraph("\n"));
+        Table table = new Table(UnitValue.createPercentArray((float[])new float[]{1.0f, 3.0f, 3.0f, 2.0f, 2.0f, 3.0f, 2.0f, 3.0f})).useAllAvailableWidth();
+        for (String h : headers = new String[]{"Sr.No", "Business Owner", "Business Name", "Registration Type", "Phone", "Services Requested", "Lead Status", "Registration Number"}) {
+            table.addHeaderCell((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph(h).setBold()).setTextAlignment(TextAlignment.CENTER)).setBorder((Border)new SolidBorder(1.0f)));
+        }
+        AtomicInteger counter = new AtomicInteger(1);
+        for (Lead lead : leads) {
+            table.addCell((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph(String.valueOf(counter.getAndIncrement()))).setTextAlignment(TextAlignment.CENTER)).setBorder((Border)new SolidBorder(1.0f)));
+            table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(this.safe(lead.getBusinessOwnerName()))).setBorder((Border)new SolidBorder(1.0f)));
+            table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(this.safe(lead.getBusinessName()))).setBorder((Border)new SolidBorder(1.0f)));
+            table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(this.safe(lead.getRegistrationType()))).setBorder((Border)new SolidBorder(1.0f)));
+            table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(this.safe(lead.getPhone()))).setBorder((Border)new SolidBorder(1.0f)));
+            table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(this.safe(lead.getServicesRequested()))).setBorder((Border)new SolidBorder(1.0f)));
+            table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(this.safe(lead.getLeadStatus()))).setBorder((Border)new SolidBorder(1.0f)));
+            table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(this.safe(lead.getRegistrationNumber()))).setBorder((Border)new SolidBorder(1.0f)));
+        }
+        document.add((IBlockElement)table);
+        document.close();
+        return new ByteArrayInputStream(out.toByteArray());
+    }
+
+    private void addHeader(Document document) throws IOException {
+        float[] columnWidths = new float[]{1.0f, 3.0f};
+        Table headerTable = new Table(columnWidths);
+        headerTable.setWidth(UnitValue.createPercentValue((float)100.0f));
+        Image logo = this.loadImageFromClasspath("static/Images/logo.png", 80.0f, 80.0f);
+        headerTable.addCell((Cell)((Cell)((Cell)new Cell().add(logo).setBorder(Border.NO_BORDER)).setTextAlignment(TextAlignment.LEFT)).setVerticalAlignment(VerticalAlignment.TOP));
+        Paragraph companyInfo = (Paragraph)((Paragraph)new Paragraph("Sargsoftech Pvt. Ltd.\nShreya Hub, Office no 13, Pari Chowk, Mokarwadi,\nNarhe, Pune, Maharashtra 411041").setTextAlignment(TextAlignment.RIGHT)).setFontSize(10.0f);
+        headerTable.addCell((Cell)((Cell)((Cell)new Cell().add((IBlockElement)companyInfo).setBorder(Border.NO_BORDER)).setTextAlignment(TextAlignment.RIGHT)).setVerticalAlignment(VerticalAlignment.TOP));
+        document.add((IBlockElement)headerTable);
+        document.add((IBlockElement)new Paragraph("\n"));
+    }
+
+    private void addRow(Table table, AtomicInteger counter, String key, String value) {
+        table.addCell((Cell)((Cell)new Cell().add((IBlockElement)new Paragraph(String.valueOf(counter.getAndIncrement()))).setTextAlignment(TextAlignment.CENTER)).setBorder((Border)new SolidBorder(1.0f)));
+        table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(key)).setBorder((Border)new SolidBorder(1.0f)));
+        table.addCell((Cell)new Cell().add((IBlockElement)new Paragraph(value != null ? value : "N/A")).setBorder((Border)new SolidBorder(1.0f)));
+    }
+
+    private Image loadImageFromClasspath(String path, float width, float height) throws IOException {
+        ClassPathResource resource = new ClassPathResource(path);
+        ImageData imageData = ImageDataFactory.create((byte[])resource.getInputStream().readAllBytes());
+        return new Image(imageData).scaleToFit(width, height);
+    }
+
+    private static class WatermarkEventHandler
+    implements IEventHandler {
+        private WatermarkEventHandler() {
+        }
+
+        public void handleEvent(Event event) {
+            PdfDocumentEvent docEvent = (PdfDocumentEvent)event;
+            PdfDocument pdfDoc = docEvent.getDocument();
+            PdfPage page = docEvent.getPage();
+            Rectangle pageSize = page.getPageSize();
+            PdfCanvas pdfCanvas = new PdfCanvas(page.newContentStreamAfter(), page.getResources(), pdfDoc);
+            try {
+                ClassPathResource resource = new ClassPathResource("static/Images/watermark.png");
+                ImageData imageData = ImageDataFactory.create((byte[])resource.getInputStream().readAllBytes());
+                Image image = new Image(imageData);
+                float imageWidth = pageSize.getWidth() * 0.9f;
+                float imageHeight = pageSize.getHeight() * 0.5f;
+                image.scaleAbsolute(imageWidth, imageHeight);
+                float x = (pageSize.getWidth() - imageWidth) / 2.0f;
+                float y = (pageSize.getHeight() - imageHeight) / 2.0f;
+                image.setFixedPosition(x, y);
+                PdfExtGState gs1 = new PdfExtGState().setFillOpacity(0.15f);
+                pdfCanvas.saveState();
+                pdfCanvas.setExtGState(gs1);
+                new Canvas(pdfCanvas, page.getPageSize()).add(image);
+                pdfCanvas.restoreState();
+            }
+            catch (IOException e) {
+                throw new RuntimeException("Error loading watermark image", e);
+            }
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/LeadService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.GooglePlaceResponseDto;
+import com.sarg.CRM.DTO.LeadResponseDTO;
+import com.sarg.CRM.Entity.Category;
+import com.sarg.CRM.Entity.Customer;
+import com.sarg.CRM.Entity.Lead;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.CategoryRepository;
+import com.sarg.CRM.Repository.CustomerRepo;
+import com.sarg.CRM.Repository.LeadRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.CustomerService;
+import com.sarg.CRM.Service.GmailService;
+import com.sarg.CRM.Service.GooglePlaceService;
+import jakarta.persistence.EntityNotFoundException;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+
+@Service
+public class LeadService {
+    @Autowired
+    private LeadRepository leadRepository;
+    @Autowired
+    private CategoryRepository categoryRepository;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private GmailService gmailService;
+    @Autowired
+    private GooglePlaceService googlePlaceService;
+    @Autowired
+    private CustomerService customerService;
+    @Autowired
+    private CustomerRepo customerRepo;
+
+    public ResponseEntity<String> sendOtpBeforeRegistration(String email) {
+        if (this.leadRepository.findAll().stream().anyMatch(l -> l.getEmail().equalsIgnoreCase(email))) {
+            return ResponseEntity.badRequest().body((Object)"Email already registered.");
+        }
+        String otp = String.format("%06d", new Random().nextInt(999999));
+        Lead lead = new Lead();
+        lead.setEmail(email);
+        lead.setOtp(otp);
+        lead.setOtpGeneratedTime(LocalDateTime.now());
+        lead.setOtpExpiryTime(LocalDateTime.now().plusMinutes(5L));
+        lead.setEmailVerifiedWithOtp(false);
+        lead.setEmailUsedOnce(true);
+        this.leadRepository.save(lead);
+        this.gmailService.sendOtpEmail(email, otp);
+        return ResponseEntity.ok((Object)("OTP sent to " + email + ". Please verify to complete registration."));
+    }
+
+    public ResponseEntity<String> verifyOtp(String email, String otp) {
+        Optional<Lead> opt = this.findByEmail(email);
+        if (opt.isEmpty()) {
+            return ResponseEntity.badRequest().body((Object)"Email not registered.");
+        }
+        Lead lead = opt.get();
+        if (lead.getOtpExpiryTime() == null || lead.getOtpExpiryTime().isBefore(LocalDateTime.now())) {
+            return ResponseEntity.badRequest().body((Object)"OTP expired. Please request again.");
+        }
+        if (!lead.getOtp().equals(otp)) {
+            return ResponseEntity.badRequest().body((Object)"Invalid OTP.");
+        }
+        lead.setEmailVerifiedWithOtp(true);
+        this.leadRepository.save(lead);
+        return ResponseEntity.ok((Object)"Email verified successfully.");
+    }
+
+    public ResponseEntity<String> completeLeadAfterOtp(Lead leadDto) {
+        Optional<Lead> opt = this.findByEmail(leadDto.getEmail());
+        if (opt.isEmpty() || !opt.get().isEmailVerifiedWithOtp()) {
+            return ResponseEntity.badRequest().body((Object)"Email not verified with OTP.");
+        }
+        String phone = leadDto.getPhone();
+        if (phone == null || !phone.matches("^[6-9]\\d{9}$")) {
+            return ResponseEntity.badRequest().body((Object)"Mobile number is not valid.");
+        }
+        boolean exists = this.leadRepository.existsByPhoneAndIdNot(phone, opt.get().getId());
+        if (exists) {
+            return ResponseEntity.badRequest().body((Object)"Mobile number is already registered.");
+        }
+        Lead existing = opt.get();
+        if (leadDto.getEmployeeId() != null) {
+            Users emp = (Users)this.userRepo.findById(leadDto.getEmployeeId()).orElseThrow(() -> new EntityNotFoundException("User not found"));
+            existing.setEmployee(emp);
+            existing.setEmployeeId(leadDto.getEmployeeId());
+        }
+        existing.setBusinessOwnerName(leadDto.getBusinessOwnerName());
+        existing.setBusinessName(leadDto.getBusinessName());
+        existing.setRegistrationType(leadDto.getRegistrationType());
+        existing.setPhone(phone);
+        existing.setPhoneUsedOnce(true);
+        existing.setWhatsappNumber(leadDto.getWhatsappNumber());
+        existing.setCompanyAddress(leadDto.getCompanyAddress());
+        existing.setRegistrationNumber(leadDto.getRegistrationNumber());
+        existing.setNextFollowUp(leadDto.getNextFollowUp());
+        existing.setLocationUrl(leadDto.getLocationUrl());
+        existing.setLeadStatus("Inprocess");
+        existing.setDeclarationAccepted(leadDto.isDeclarationAccepted());
+        existing.setScaleOfBusiness(leadDto.getScaleOfBusiness());
+        existing.setServicesProvidedByEntity(leadDto.getServicesProvidedByEntity());
+        existing.setServicesRequested(leadDto.getServicesRequested());
+        if (leadDto.getCategories() != null && !leadDto.getCategories().isEmpty()) {
+            List<String> names = leadDto.getCategories().stream().map(Category::getName).toList();
+            existing.setCategories(this.categoryRepository.findByNameIn(names));
+        }
+        this.leadRepository.save(existing);
+        return ResponseEntity.ok((Object)"Lead registered successfully.");
+    }
+
+    private boolean isBlank(String str) {
+        return str == null || str.trim().isEmpty();
+    }
+
+    public ResponseEntity<?> convertLeadToCustomerById(Long leadId) {
+        Lead lead = (Lead)this.leadRepository.findById(leadId).orElseThrow(() -> new EntityNotFoundException("Lead not found with ID: " + leadId));
+        try {
+            lead.setLeadStatus("converted");
+            Customer customer = this.convertLeadToCustomer(lead);
+            this.customerService.saveCustomer(customer);
+            this.leadRepository.deleteById(leadId);
+            return ResponseEntity.ok((Object)"\u2705 Lead converted and moved to Customer.");
+        }
+        catch (DataIntegrityViolationException ex) {
+            if (ex.getRootCause() != null && ex.getRootCause().getMessage().contains("Duplicate entry")) {
+                return ResponseEntity.badRequest().body((Object)"\u274c Customer already exists with same phone or email.");
+            }
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)"\u26a0\ufe0f Failed to convert lead due to a database constraint violation.");
+        }
+        catch (Exception ex) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)("\u26a0\ufe0f Unexpected error while converting lead: " + ex.getMessage()));
+        }
+    }
+
+    private Customer convertLeadToCustomer(Lead lead) {
+        Customer customer = new Customer();
+        customer.setOwnerFullName(lead.getBusinessOwnerName());
+        customer.setBusinessName(lead.getBusinessName());
+        customer.setEmail(lead.getEmail());
+        customer.setPhone(lead.getPhone());
+        customer.setWhatsappNumber(lead.getWhatsappNumber());
+        customer.setAddress(lead.getCompanyAddress());
+        customer.setLocation(lead.getLocationUrl());
+        customer.setEntityType(lead.getRegistrationType());
+        customer.setRegistrationNumber(lead.getRegistrationNumber());
+        customer.setScaleOfBusiness(lead.getScaleOfBusiness());
+        customer.setServicesProvidedByEntity(lead.getServicesProvidedByEntity());
+        customer.setServicesRequested(lead.getServicesRequested());
+        customer.setMeetingDateTime(LocalDateTime.now());
+        customer.setNextFollowUp(lead.getNextFollowUp());
+        customer.setEmployeeId(lead.getEmployeeId());
+        customer.setDeclarationAccepted(lead.isDeclarationAccepted());
+        return customer;
+    }
+
+    public Lead createLead(Lead lead) {
+        if (lead.getEmployeeId() != null) {
+            Users emp = (Users)this.userRepo.findById(lead.getEmployeeId()).orElseThrow(() -> new EntityNotFoundException("User ID not found"));
+            lead.setEmployee(emp);
+        }
+        lead.setEmailUsedOnce(true);
+        lead.setPhoneUsedOnce(true);
+        if (lead.getCategories() != null && !lead.getCategories().isEmpty()) {
+            List<String> names = lead.getCategories().stream().map(Category::getName).toList();
+            lead.setCategories(this.categoryRepository.findByNameIn(names));
+        }
+        return (Lead)this.leadRepository.save(lead);
+    }
+
+    public LeadResponseDTO updateLead(Long id, Lead updatedLead) {
+        Lead savedLead;
+        Lead existing = (Lead)this.leadRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Lead not found"));
+        if (updatedLead.getPhone() != null && !updatedLead.getPhone().equals(existing.getPhone())) {
+            boolean phoneExists = this.leadRepository.findAll().stream().anyMatch(l -> l.getPhone() != null && l.getPhone().equals(updatedLead.getPhone()) && !l.getId().equals(id));
+            if (phoneExists) {
+                throw new IllegalArgumentException("Phone number already in use by another lead.");
+            }
+            existing.setPhone(updatedLead.getPhone());
+        }
+        if (updatedLead.getEmail() != null && !updatedLead.getEmail().equalsIgnoreCase(existing.getEmail())) {
+            boolean emailExists = this.leadRepository.findAll().stream().anyMatch(l -> l.getEmail() != null && l.getEmail().equalsIgnoreCase(updatedLead.getEmail()) && !l.getId().equals(id));
+            if (emailExists) {
+                throw new IllegalArgumentException("Email already in use by another lead.");
+            }
+            existing.setEmail(updatedLead.getEmail());
+            existing.setEmailVerifiedWithOtp(false);
+        }
+        if (updatedLead.getEmployeeId() != null) {
+            Users emp = (Users)this.userRepo.getReferenceById(updatedLead.getEmployeeId());
+            existing.setEmployee(emp);
+        }
+        existing.setBusinessOwnerName(updatedLead.getBusinessOwnerName());
+        existing.setBusinessName(updatedLead.getBusinessName());
+        existing.setRegistrationType(updatedLead.getRegistrationType());
+        if (updatedLead.getCategories() != null && !updatedLead.getCategories().isEmpty()) {
+            List<String> names = updatedLead.getCategories().stream().map(Category::getName).toList();
+            List<Category> dbCategories = this.categoryRepository.findByNameIn(names);
+            existing.setCategories(dbCategories);
+        }
+        existing.setEmailUsedOnce(updatedLead.isEmailUsedOnce());
+        existing.setPhoneUsedOnce(updatedLead.isPhoneUsedOnce());
+        existing.setWhatsappNumber(updatedLead.getWhatsappNumber());
+        existing.setCompanyAddress(updatedLead.getCompanyAddress());
+        existing.setRegistrationNumber(updatedLead.getRegistrationNumber());
+        existing.setNextFollowUp(updatedLead.getNextFollowUp());
+        existing.setLastFollowUp(LocalDateTime.now());
+        existing.setLocationUrl(updatedLead.getLocationUrl());
+        existing.setLeadStatus(updatedLead.getLeadStatus());
+        existing.setDeclarationAccepted(updatedLead.isDeclarationAccepted());
+        existing.setScaleOfBusiness(updatedLead.getScaleOfBusiness());
+        existing.setServicesProvidedByEntity(updatedLead.getServicesProvidedByEntity());
+        existing.setServicesRequested(updatedLead.getServicesRequested());
+        existing.setRegistrationNumber(updatedLead.getRegistrationNumber());
+        String currentStatus = existing.getLeadStatus();
+        if (currentStatus != null && currentStatus.toLowerCase().contains("follow-up")) {
+            String[] parts = currentStatus.split(" ");
+            try {
+                int followUpNo = Integer.parseInt(parts[0].replaceAll("\\D", ""));
+                existing.setLeadStatus(++followUpNo + this.getOrdinalSuffix(followUpNo) + " Follow-up");
+            }
+            catch (NumberFormatException e) {
+                existing.setLeadStatus("2nd Follow-up");
+            }
+        } else if ("inprocess".equalsIgnoreCase(currentStatus)) {
+            existing.setLeadStatus("2nd Follow-up");
+        }
+        if ("converted".equalsIgnoreCase((savedLead = (Lead)this.leadRepository.save(existing)).getLeadStatus())) {
+            Customer customer = this.convertLeadToCustomer(savedLead);
+            this.customerService.saveCustomer(customer);
+            System.out.println("\u2705 Lead converted to Customer.");
+        }
+        return new LeadResponseDTO(savedLead);
+    }
+
+    public List<LeadResponseDTO> getAllLeads() {
+        return this.leadRepository.findAll().stream().map(LeadResponseDTO::new).collect(Collectors.toList());
+    }
+
+    public LeadResponseDTO getLeadById(Long id) {
+        Lead lead = (Lead)this.leadRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Lead not found by this ID"));
+        return new LeadResponseDTO(lead);
+    }
+
+    public List<Lead> getLeadsByName(String name) {
+        return this.leadRepository.findByBusinessOwnerNameContainingIgnoreCase(name);
+    }
+
+    public List<Lead> getLeadsByDate(java.util.Date date) {
+        return this.leadRepository.findByNextFollowUp(date);
+    }
+
+    public List<Lead> findByEmployeeId(Long employeeId) {
+        return this.leadRepository.findByEmployee_IdEquals(employeeId);
+    }
+
+    public Optional<Lead> findByEmail(String email) {
+        return this.leadRepository.findAll().stream().filter(lead -> lead.getEmail().equalsIgnoreCase(email)).findFirst();
+    }
+
+    public Optional<Lead> findById(Long id) {
+        return this.leadRepository.findById(id);
+    }
+
+    public void deleteLead(Long id) {
+        this.leadRepository.deleteById(id);
+    }
+
+    public GooglePlaceResponseDto fetchPlaceDetails(String input) {
+        return this.googlePlaceService.getCompanyDetails(input);
+    }
+
+    public Map<String, Object> getLeadAndCustomerCounts() {
+        HashMap<String, Object> stats = new HashMap<String, Object>();
+        stats.put("totalLeads", this.leadRepository.count());
+        stats.put("totalCustomers", this.customerRepo.count());
+        return stats;
+    }
+
+    public ResponseEntity<String> markFollowUpCompleted(Long leadId, LocalDate nextFollowUpDate) {
+        Lead lead = (Lead)this.leadRepository.findById(leadId).orElseThrow(() -> new EntityNotFoundException("Lead not found"));
+        lead.setLastFollowUp(LocalDateTime.now());
+        Date sqlDate = Date.valueOf(nextFollowUpDate);
+        lead.setNextFollowUp(sqlDate);
+        String currentStatus = lead.getLeadStatus();
+        if (currentStatus != null && currentStatus.toLowerCase().contains("follow-up")) {
+            try {
+                int followUpNo = Integer.parseInt(currentStatus.split(" ")[0].replaceAll("\\D", ""));
+                lead.setLeadStatus(++followUpNo + this.getOrdinalSuffix(followUpNo) + " Follow-up");
+            }
+            catch (Exception e) {
+                lead.setLeadStatus("2nd Follow-up");
+            }
+        } else {
+            lead.setLeadStatus("2nd Follow-up");
+        }
+        this.leadRepository.save(lead);
+        return ResponseEntity.ok((Object)"\u2705 Follow-up updated.");
+    }
+
+    private String getOrdinalSuffix(int number) {
+        if (number >= 11 && number <= 13) {
+            return "th";
+        }
+        return switch (number % 10) {
+            case 1 -> "st";
+            case 2 -> "nd";
+            case 3 -> "rd";
+            default -> "th";
+        };
+    }
+
+    public List<Lead> getUpcomingFollowUps() {
+        LocalDate localDate = LocalDate.now();
+        java.util.Date today = java.util.Date.from(localDate.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        return this.leadRepository.findByNextFollowUpAfter(today);
+    }
+
+    public Map<String, Long> getMonthlyStatsByMonth(YearMonth month) {
+        HashMap<String, Long> result = new HashMap<String, Long>();
+        List leads = this.leadRepository.findAll();
+        List customers = this.customerRepo.findAll();
+        long leadCount = leads.stream().filter(lead -> lead.getCreatedAt() != null).filter(lead -> YearMonth.from(lead.getCreatedAt()).equals(month)).count();
+        long customerCount = customers.stream().filter(c -> c.getCreatedAt() != null).filter(c -> YearMonth.from(c.getCreatedAt()).equals(month)).count();
+        result.put("leadCount", leadCount);
+        result.put("customerCount", customerCount);
+        return result;
+    }
+}
+
+// ===== com/sarg/CRM/Service/OpenStreetMapService.java =====
+package com.sarg.CRM.Service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+public class OpenStreetMapService {
+    public String searchLocation(String query) {
+        try {
+            String encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8);
+            String url = "https://nominatim.openstreetmap.org/search?q=" + encodedQuery + "&format=json&limit=1";
+            RestTemplate restTemplate = new RestTemplate();
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("User-Agent", "SpringBootApp");
+            HttpEntity entity = new HttpEntity((MultiValueMap)headers);
+            ResponseEntity response = restTemplate.exchange(url, HttpMethod.GET, entity, String.class, new Object[0]);
+            ObjectMapper mapper = new ObjectMapper();
+            JsonNode root = mapper.readTree((String)response.getBody());
+            if (root.isArray() && root.size() > 0) {
+                JsonNode first = root.get(0);
+                return first.path("display_name").asText();
+            }
+            return "No address found for the given query.";
+        }
+        catch (Exception e) {
+            return "Error: " + e.getMessage();
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/PDFService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.Transaction;
+import com.sarg.CRM.Repository.TransactionRepository;
+import com.sarg.CRM.Service.TransactionServ;
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+import technology.tabula.ObjectExtractor;
+import technology.tabula.Page;
+import technology.tabula.RectangularTextContainer;
+import technology.tabula.Table;
+import technology.tabula.extractors.SpreadsheetExtractionAlgorithm;
+
+public class PDFService {
+
+    @Service
+    public class PdfExtractionService {
+        @Autowired
+        TransactionServ transactionServ;
+        private final TransactionRepository transactionRepository;
+
+        public PdfExtractionService(TransactionRepository transactionRepository) {
+            this.transactionRepository = transactionRepository;
+        }
+
+        public List<Transaction> extractTransactionsFromPdf(MultipartFile file) throws IOException {
+            ArrayList<Transaction> savedTransactions = new ArrayList<Transaction>();
+            try (PDDocument document = PDDocument.load((InputStream)file.getInputStream());){
+                ObjectExtractor extractor = new ObjectExtractor(document);
+                SpreadsheetExtractionAlgorithm sea = new SpreadsheetExtractionAlgorithm();
+                for (int pageNum = 1; pageNum <= document.getNumberOfPages(); ++pageNum) {
+                    Page page = extractor.extract(pageNum);
+                    List tables = sea.extract(page);
+                    for (Table table : tables) {
+                        for (List row : table.getRows()) {
+                            if (row.size() < 4 || ((RectangularTextContainer)row.get(0)).getText().equalsIgnoreCase("Date")) continue;
+                            try {
+                                LocalDate date = LocalDate.parse(((RectangularTextContainer)row.get(0)).getText().trim(), DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+                                String description = ((RectangularTextContainer)row.get(1)).getText().trim();
+                                double amount = Double.parseDouble(((RectangularTextContainer)row.get(2)).getText().trim().replace(",", ""));
+                                String transactionId = ((RectangularTextContainer)row.get(3)).getText().trim();
+                                if (!this.transactionServ.existsByTranscationId(transactionId)) continue;
+                                Transaction transaction = new Transaction(null, description, date, amount, transactionId);
+                                savedTransactions.add((Transaction)this.transactionRepository.save(transaction));
+                            }
+                            catch (Exception e) {
+                                System.err.println("Skipping invalid row: " + e.getMessage());
+                            }
+                        }
+                    }
+                }
+            }
+            catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+            return savedTransactions;
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/SalesCampaignService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.SalesCampaign;
+import com.sarg.CRM.Entity.SalesCustomer;
+import com.sarg.CRM.Entity.SalesLead;
+import com.sarg.CRM.Repository.SalesCampaignRepository;
+import com.sarg.CRM.Repository.SalesCustomerRepository;
+import com.sarg.CRM.Repository.SalesLeadRepository;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class SalesCampaignService {
+    @Autowired
+    private SalesCampaignRepository salesCampaignRepository;
+    @Autowired
+    private SalesLeadRepository salesLeadRepository;
+    @Autowired
+    private SalesCustomerRepository salesCustomerRepository;
+
+    public SalesCampaign createCampaign(SalesCampaign campaign) {
+        return (SalesCampaign)this.salesCampaignRepository.save(campaign);
+    }
+
+    public List<SalesCampaign> getAllCampaigns() {
+        return this.salesCampaignRepository.findAll();
+    }
+
+    public Optional<SalesCampaign> campaigngetByID(Long id) {
+        return this.salesCampaignRepository.findById(id);
+    }
+
+    public SalesCampaign updateCampaign(Long id, SalesCampaign updatedCampaign) {
+        SalesCampaign existingCampaign = (SalesCampaign)this.salesCampaignRepository.findById(id).orElseThrow(() -> new RuntimeException("Campaign not found"));
+        existingCampaign.setName(updatedCampaign.getName());
+        existingCampaign.setBudget(updatedCampaign.getBudget());
+        return (SalesCampaign)this.salesCampaignRepository.save(existingCampaign);
+    }
+
+    public void deleteCampaign(Long id) {
+        this.salesCampaignRepository.deleteById(id);
+    }
+
+    public SalesCampaign addLeadToCampaign(Long campaignId, Long salesLeadId) {
+        SalesCampaign campaign = (SalesCampaign)this.salesCampaignRepository.findById(campaignId).orElseThrow(() -> new RuntimeException("Campaign not found"));
+        SalesLead lead = (SalesLead)this.salesLeadRepository.findById(salesLeadId).orElseThrow(() -> new RuntimeException("Lead not found"));
+        lead.setCampaign(campaign);
+        campaign.setLeadGenerated(campaign.getLeadGenerated() + 1);
+        this.salesLeadRepository.save(lead);
+        return (SalesCampaign)this.salesCampaignRepository.save(campaign);
+    }
+
+    public SalesCampaign convertLeadToCustomer(Long leadId, SalesCustomer customerRequest) {
+        SalesLead lead = (SalesLead)this.salesLeadRepository.findById(leadId).orElseThrow(() -> new RuntimeException("Lead not found"));
+        SalesCampaign campaign = lead.getCampaign();
+        if (campaign == null) {
+            throw new RuntimeException("Lead is not associated with a campaign");
+        }
+        SalesCustomer customer = new SalesCustomer();
+        customer.setName(lead.getName());
+        customer.setLastPurchaseDate(customerRequest.getLastPurchaseDate());
+        customer.setTotalSpend(customerRequest.getTotalSpend());
+        customer.setLoyaltyStatus(customerRequest.getLoyaltyStatus());
+        customer.setPriority(customerRequest.getPriority());
+        customer.setNextFollowUp(customerRequest.getNextFollowUp());
+        customer.setCampaign(campaign);
+        this.salesCustomerRepository.save(customer);
+        campaign.setCustomersConverted(campaign.getCustomersConverted() + 1);
+        campaign.getSalesCustomer().add(customer);
+        this.salesLeadRepository.delete(lead);
+        return (SalesCampaign)this.salesCampaignRepository.save(campaign);
+    }
+
+    public SalesCampaign recordClick(Long id) {
+        SalesCampaign campaign = (SalesCampaign)this.salesCampaignRepository.findById(id).orElseThrow(() -> new RuntimeException("Campaign not found"));
+        campaign.setTotalClicks(campaign.getTotalClicks() + 1);
+        return (SalesCampaign)this.salesCampaignRepository.save(campaign);
+    }
+
+    public double getClickThroughRate(Long id) {
+        SalesCampaign campaign = (SalesCampaign)this.salesCampaignRepository.findById(id).orElseThrow(() -> new RuntimeException("Campaign not found"));
+        return campaign.getLeadGenerated() == 0 ? 0.0 : (double)campaign.getTotalClicks() / (double)campaign.getLeadGenerated() * 100.0;
+    }
+
+    public double getConversionRate(Long id) {
+        SalesCampaign campaign = (SalesCampaign)this.salesCampaignRepository.findById(id).orElseThrow(() -> new RuntimeException("Campaign Not found"));
+        return campaign.getLeadGenerated() == 0 ? 0.0 : (double)campaign.getCustomersConverted() / (double)campaign.getLeadGenerated() * 100.0;
+    }
+
+    public double getROI(Long id) {
+        SalesCampaign campaign = (SalesCampaign)this.salesCampaignRepository.findById(id).orElseThrow(() -> new RuntimeException("Campaign not found"));
+        System.out.println("Campaign ID: " + id);
+        System.out.println("Customers count: " + campaign.getSalesCustomer().size());
+        double totalRevenue = 0.0;
+        for (SalesCustomer customer : campaign.getSalesCustomer()) {
+            System.out.println("Customer ID: " + customer.getId() + ", Total Spend: " + customer.getTotalSpend());
+            totalRevenue += customer.getTotalSpend().doubleValue();
+        }
+        System.out.println("Total Revenue: " + totalRevenue);
+        System.out.println("Campaign Budget: " + campaign.getBudget());
+        if (campaign.getBudget() == 0.0) {
+            return 0.0;
+        }
+        double roi = totalRevenue / campaign.getBudget() * 100.0;
+        System.out.println("Calculated ROI: " + roi);
+        return roi;
+    }
+
+    public Map<String, Double> getLeadPercentageByCampaignType() {
+        long totalLeads = this.salesLeadRepository.getTotalLeads();
+        if (totalLeads == 0L) {
+            return Map.of("No Leads Found", 0.0);
+        }
+        List<Object[]> leadCounts = this.salesLeadRepository.countLeadsByCampaignType();
+        HashMap<String, Double> leadPercentageMap = new HashMap<String, Double>();
+        for (Object[] row : leadCounts) {
+            String campaignType = (String)row[0];
+            long leadCount = (Long)row[1];
+            double percentage = (double)leadCount * 100.0 / (double)totalLeads;
+            leadPercentageMap.put(campaignType, percentage);
+        }
+        return leadPercentageMap;
+    }
+}
+
+// ===== com/sarg/CRM/Service/SalesCustomerService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.SalesCustomer;
+import com.sarg.CRM.Entity.SalesCustomerInteraction;
+import com.sarg.CRM.Repository.SalesCustomerInteractionRepository;
+import com.sarg.CRM.Repository.SalesCustomerRepository;
+import jakarta.persistence.EntityNotFoundException;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class SalesCustomerService {
+    @Autowired
+    private SalesCustomerRepository salesCustomerRepository;
+    @Autowired
+    private SalesCustomerInteractionRepository salesCustomerInteractionRepository;
+
+    public SalesCustomer createCustomers(SalesCustomer salesCustomer) {
+        return (SalesCustomer)this.salesCustomerRepository.save(salesCustomer);
+    }
+
+    public List<SalesCustomer> getAllCustomers() {
+        return this.salesCustomerRepository.findAll();
+    }
+
+    public SalesCustomer getCustomerById(Long id) {
+        return (SalesCustomer)this.salesCustomerRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Customer not found by ID"));
+    }
+
+    public SalesCustomer updateCustomer(Long id, SalesCustomer updatedCustomer) {
+        SalesCustomer existingCustomer = (SalesCustomer)this.salesCustomerRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Customer not found by this ID"));
+        existingCustomer.setName(updatedCustomer.getName());
+        existingCustomer.setLastPurchaseDate(updatedCustomer.getLastPurchaseDate());
+        existingCustomer.setTotalSpend(updatedCustomer.getTotalSpend());
+        existingCustomer.setLoyaltyStatus(updatedCustomer.getLoyaltyStatus());
+        existingCustomer.setPriority(updatedCustomer.getPriority());
+        existingCustomer.setNextFollowUp(updatedCustomer.getNextFollowUp());
+        return (SalesCustomer)this.salesCustomerRepository.save(existingCustomer);
+    }
+
+    public void deleteCustomer(Long id) {
+        this.salesCustomerRepository.deleteById(id);
+    }
+
+    public SalesCustomerInteraction addInteraction(Long customerId, SalesCustomerInteraction interaction) {
+        Optional customer = this.salesCustomerRepository.findById(customerId);
+        if (customer.isPresent()) {
+            interaction.setCustomer((SalesCustomer)customer.get());
+            return (SalesCustomerInteraction)this.salesCustomerInteractionRepository.save(interaction);
+        }
+        throw new RuntimeException("Customer not found");
+    }
+
+    public List<SalesCustomerInteraction> getInteraction(Long customerId) {
+        return this.salesCustomerInteractionRepository.findByCustomerId(customerId);
+    }
+}
+
+// ===== com/sarg/CRM/Service/SalesDataService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.SalesRatioDTO;
+import com.sarg.CRM.Entity.SalesData;
+import com.sarg.CRM.Repository.SalesDataRepository;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class SalesDataService {
+    @Autowired
+    private SalesDataRepository salesDataRepository;
+
+    public SalesData addSalesRecord(SalesData salesData) {
+        return (SalesData)this.salesDataRepository.save(salesData);
+    }
+
+    public List<SalesData> getAllSalesData() {
+        return this.salesDataRepository.findAll();
+    }
+
+    public SalesData getSalesDataById(Long id) {
+        return (SalesData)this.salesDataRepository.findById(id).orElseThrow(() -> new RuntimeException("Sales data not found with id: " + id));
+    }
+
+    public SalesData updateSalesRecord(Long id, SalesData updatedData) {
+        return this.salesDataRepository.findById(id).map(existing -> {
+            existing.setProject(updatedData.getProject());
+            existing.setProductName(updatedData.getProductName());
+            existing.setMonth(updatedData.getMonth());
+            existing.setActualSales(updatedData.getActualSales());
+            existing.setTargetSales(updatedData.getTargetSales());
+            return (SalesData)this.salesDataRepository.save(existing);
+        }).orElseThrow(() -> new RuntimeException("Sales data not found with id: " + id));
+    }
+
+    public void deleteSalesRecord(Long id) {
+        this.salesDataRepository.deleteById(id);
+    }
+
+    public SalesRatioDTO getSalesRatioForProject(Long projectId) {
+        List<SalesData> salesList = this.salesDataRepository.findByProject_Id(projectId);
+        double totalActual = salesList.stream().mapToDouble(SalesData::getActualSales).sum();
+        double totalTarget = salesList.stream().mapToDouble(SalesData::getTargetSales).sum();
+        double ratio = totalTarget == 0.0 ? 0.0 : totalActual / totalTarget * 100.0;
+        return new SalesRatioDTO(projectId, ratio);
+    }
+}
+
+// ===== com/sarg/CRM/Service/SalesLeadService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.SalesLead;
+import com.sarg.CRM.Repository.SalesLeadRepository;
+import jakarta.persistence.EntityNotFoundException;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+@Service
+public class SalesLeadService {
+    @Autowired
+    private SalesLeadRepository salesLeadRepository;
+    private static final List<String> DEFAULT_SOURCES = Arrays.asList("Call", "Email", "LinkedIn", "Social Media");
+
+    public SalesLead createLead(SalesLead salesLead) {
+        return (SalesLead)this.salesLeadRepository.save(salesLead);
+    }
+
+    public List<SalesLead> getAllLeads() {
+        return this.salesLeadRepository.findAll();
+    }
+
+    public SalesLead getLeadById(Long id) {
+        return (SalesLead)this.salesLeadRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Lead not found by this id"));
+    }
+
+    public SalesLead updateLead(Long id, SalesLead updatedLead) {
+        SalesLead existingLead = (SalesLead)this.salesLeadRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Lead not found by this ID"));
+        existingLead.setName(updatedLead.getName());
+        existingLead.setEmail(updatedLead.getEmail());
+        existingLead.setPhone(updatedLead.getPhone());
+        existingLead.setSource(updatedLead.getSource());
+        existingLead.setAccountHandler(updatedLead.getAccountHandler());
+        existingLead.setStatus(updatedLead.getStatus());
+        existingLead.setNextFollowUp(updatedLead.getNextFollowUp());
+        return (SalesLead)this.salesLeadRepository.save(existingLead);
+    }
+
+    public void deleteLead(Long id) {
+        this.salesLeadRepository.deleteById(id);
+    }
+
+    public List<SalesLead> getLeadsByDate(Date selectedDate) {
+        return this.salesLeadRepository.findLeadsByDate(selectedDate);
+    }
+
+    public Map<String, Integer> getLeadsCountBySource() {
+        List<Map<String, Object>> dbResults = this.salesLeadRepository.countLeadsBySource();
+        HashMap<String, Integer> sourceCountMap = new HashMap<String, Integer>();
+        for (String string : DEFAULT_SOURCES) {
+            sourceCountMap.put(string, 0);
+        }
+        for (Map map : dbResults) {
+            String source = (String)map.get("source");
+            Integer count = ((Number)map.get("count")).intValue();
+            sourceCountMap.put(source, count);
+        }
+        return sourceCountMap;
+    }
+}

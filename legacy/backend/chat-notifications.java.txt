@@ -1,0 +1,1976 @@
+// ===== com/sarg/CRM/Configuration/WebSocketConfig.java =====
+package com.sarg.CRM.Configuration;
+
+import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+
+@Configuration
+@EnableWebSocketMessageBroker
+public class WebSocketConfig
+implements WebSocketMessageBrokerConfigurer {
+    public void configureMessageBroker(MessageBrokerRegistry config) {
+        config.enableSimpleBroker(new String[]{"/topic", "/queue"});
+        config.setApplicationDestinationPrefixes(new String[]{"/app"});
+        config.setUserDestinationPrefix("/user");
+    }
+
+    public void registerStompEndpoints(StompEndpointRegistry registry) {
+        registry.addEndpoint(new String[]{"/ws"}).setAllowedOrigins(new String[]{"*"}).withSockJS();
+    }
+}
+
+// ===== com/sarg/CRM/Controller/ChatGroupController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.ChatGroup;
+import com.sarg.CRM.Entity.User;
+import com.sarg.CRM.Service.ChatGroupService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/user/group"})
+@Tag(name="Chat on Group APIs", description="Create Group, Get Group, Add member in group, Get Group Members, Get members,Update Group, Delete Group")
+public class ChatGroupController {
+    @Autowired
+    private ChatGroupService chatGroupService;
+
+    @PostMapping(value={"/create-grp"})
+    public ChatGroup createGroup(@RequestBody ChatGroup chatGroup) {
+        return this.chatGroupService.createGroup(chatGroup);
+    }
+
+    @GetMapping(value={"{id}"})
+    public ChatGroup getGroup(@PathVariable Long id) {
+        return this.chatGroupService.getGroup(id);
+    }
+
+    @PostMapping(value={"/{groupId}/members/{userId}"})
+    public ResponseEntity<?> addMember(@PathVariable Long groupId, @PathVariable Long userId) {
+        ChatGroup updatedGroup = this.chatGroupService.addMember(groupId, userId);
+        if (updatedGroup == null) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Group or User not found");
+        }
+        return ResponseEntity.ok((Object)updatedGroup);
+    }
+
+    @GetMapping(value={"/{groupId}/members"})
+    public ResponseEntity<List<User>> getGroupMembers(@PathVariable Long groupId) {
+        List<User> members = this.chatGroupService.getGroupMembers(groupId);
+        if (members.isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body(Collections.emptyList());
+        }
+        return ResponseEntity.ok(members);
+    }
+
+    @GetMapping(value={"/{groupId}/members/{userId}"})
+    public ResponseEntity<?> getMemberById(@PathVariable Long groupId, @PathVariable Long userId) {
+        Optional<User> member = this.chatGroupService.getMemberById(groupId, userId);
+        if (member.isPresent()) {
+            return ResponseEntity.ok((Object)member.get());
+        }
+        return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Member not found in the group.");
+    }
+
+    @DeleteMapping(value={"/delete/{id}"})
+    public String removeGroup(@PathVariable Long id) {
+        this.chatGroupService.removeGroup(id);
+        return "Group deleted successfully";
+    }
+
+    @DeleteMapping(value={"/removeMember"})
+    public String removeMember(@RequestParam Long groupId, @RequestParam Long userId) {
+        return this.chatGroupService.removeMember(userId, groupId);
+    }
+
+    @PutMapping(value={"/updateGroup"})
+    public String updateGroupName(@RequestParam Long groupId, @RequestParam String newName) {
+        return this.chatGroupService.updateGroupName(groupId, newName);
+    }
+}
+
+// ===== com/sarg/CRM/Controller/ChatMessageController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.ChatMessage;
+import com.sarg.CRM.Service.ChatMessageService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.persistence.EntityNotFoundException;
+import java.io.IOException;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.handler.annotation.MessageMapping;
+import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/user/message"})
+@Tag(name="Chat Messages APIs", description="Send message, Send personal message, Get personal message, Update Message status, Reply to message, Delete message, same for group")
+public class ChatMessageController {
+    @Autowired
+    private ChatMessageService chatMessageService;
+    @Autowired
+    private SimpMessagingTemplate messagingTemplate;
+
+    @MessageMapping(value={"/chat.sendMessage"})
+    public void sendMessage(@Payload ChatMessage chatMessage) {
+        ChatMessage savedMessage = this.chatMessageService.sendMessage(chatMessage.getSender().getId(), chatMessage.getReceiver().getId(), chatMessage.getContent());
+        this.messagingTemplate.convertAndSendToUser(chatMessage.getReceiver().getId().toString(), "/queue/messages", (Object)savedMessage);
+    }
+
+    @PostMapping(value={"/private-msg"})
+    public ChatMessage sendMessage(@RequestParam Long senderId, @RequestParam Long receiverId, String content) {
+        return this.chatMessageService.sendMessage(senderId, receiverId, content);
+    }
+
+    @GetMapping(value={"/private"})
+    public List<ChatMessage> getMessages(@RequestParam Long senderId, @RequestParam Long receiverId) {
+        return this.chatMessageService.getMessages(senderId, receiverId);
+    }
+
+    @PutMapping(value={"/{id}/status"})
+    public ChatMessage updateMessageStatus(@PathVariable Long id, @RequestParam ChatMessage.MessageStatus status) {
+        return this.chatMessageService.updateMessageStatus(id, status);
+    }
+
+    @GetMapping(value={"/users-with-latest-message/{userId}"})
+    public ResponseEntity<List<Map<String, Object>>> getUsersWithLatestMessage(@PathVariable Long userId) {
+        List<Map<String, Object>> chatList = this.chatMessageService.getChatUsersWithLatestMessage(userId);
+        return ResponseEntity.ok(chatList);
+    }
+
+    @PostMapping(value={"/reply"})
+    public ChatMessage replyToMessage(@RequestParam Long senderId, @RequestParam Long parentMessageId, @RequestParam String content) {
+        return this.chatMessageService.replyToMessage(senderId, parentMessageId, content);
+    }
+
+    @DeleteMapping(value={"/delete/{messageId}"})
+    public ResponseEntity<String> deletePersonalMessage(@PathVariable Long messageId, @RequestParam Long userId) {
+        boolean isDeleted = this.chatMessageService.deletePersonalMessage(messageId, userId);
+        if (isDeleted) {
+            return ResponseEntity.ok((Object)"Message deleted successfully.");
+        }
+        return ResponseEntity.badRequest().body((Object)"Message deletion failed.");
+    }
+
+    @PostMapping(value={"/group"})
+    public ChatMessage sendGroupMessage(@RequestParam Long senderId, @RequestParam Long groupId, @RequestParam String content) {
+        return this.chatMessageService.sendGroupMessage(senderId, groupId, content);
+    }
+
+    @GetMapping(value={"/group"})
+    public List<ChatMessage> getGroupMessages(@RequestParam Long groupId) {
+        return this.chatMessageService.getGroupMessages(groupId);
+    }
+
+    @PostMapping(value={"/forward"})
+    public ResponseEntity<?> forwardMessage(@RequestParam Long senderId, @RequestParam Long messageId, @RequestParam(required=false) Long receiverId, @RequestParam(required=false) Long groupId) {
+        try {
+            List<ChatMessage> forwardedMessages = this.chatMessageService.forwardMessage(senderId, messageId, receiverId, groupId);
+            HashMap<String, Object> response = new HashMap<String, Object>();
+            response.put("status", "success");
+            response.put("forwardedMessages", forwardedMessages);
+            return ResponseEntity.ok(response);
+        }
+        catch (EntityNotFoundException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body(Collections.singletonMap("error", e.getMessage()));
+        }
+        catch (IllegalArgumentException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body(Collections.singletonMap("error", e.getMessage()));
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(Collections.singletonMap("error", "An unexpected error occurred"));
+        }
+    }
+
+    @PostMapping(value={"/send-file"})
+    public ResponseEntity<Object> sendMessage(@RequestParam Long senderId, @RequestParam(required=false) Long receiverId, @RequestParam(required=false) Long groupId, @RequestParam(required=false) MultipartFile file) {
+        try {
+            ChatMessage chatMessage = this.chatMessageService.sendImageOrVideo(senderId, receiverId, groupId, file);
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.CREATED).body((Object)chatMessage);
+        }
+        catch (IOException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)("Error sending file: " + e.getMessage()));
+        }
+        catch (IllegalArgumentException e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)("Invalid input: " + e.getMessage()));
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/CrmMailController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.UserRepo;
+import jakarta.mail.internet.MimeMessage;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/mail"})
+public class CrmMailController {
+    private static final int PER_HOUR = 30;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private JavaMailSender sender;
+    @Value(value="${spring.mail.username:}")
+    private String from;
+    private final Map<Long, Deque<Long>> recent = new HashMap<Long, Deque<Long>>();
+
+    @GetMapping(value={"/people"})
+    public Map<String, Object> people(Authentication authentication) {
+        Users users = this.current(authentication);
+        if (!this.manager(users)) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.FORBIDDEN);
+        }
+        ArrayList arrayList = new ArrayList();
+        for (Users users2 : this.userRepo.findAll()) {
+            if (Boolean.FALSE.equals(users2.getActive()) || users2.getId().equals(users.getId()) || !CrmMailController.valid(users2.getEmail())) continue;
+            HashMap<String, Object> hashMap = new HashMap<String, Object>();
+            hashMap.put("id", users2.getId());
+            hashMap.put("name", CrmMailController.name(users2));
+            hashMap.put("email", users2.getEmail());
+            arrayList.add(hashMap);
+        }
+        HashMap hashMap = new HashMap();
+        hashMap.put("people", arrayList);
+        hashMap.put("outside", true);
+        return hashMap;
+    }
+
+    @PostMapping(value={"/send"})
+    public ResponseEntity<?> send(Authentication authentication, @RequestBody Map<String, String> map) {
+        Users users = this.current(authentication);
+        if (!this.manager(users)) {
+            return CrmMailController.reply(403, "Only HR or Admin can send mail");
+        }
+        String string = CrmMailController.text(map, "to");
+        String string2 = CrmMailController.text(map, "subject").replaceAll("[\\r\\n]+", " ");
+        String string3 = CrmMailController.text(map, "message");
+        if (!CrmMailController.valid(string)) {
+            return CrmMailController.reply(400, "Enter a correct email address");
+        }
+        if (string2.isEmpty() || string3.isEmpty()) {
+            return CrmMailController.reply(400, "Write a subject and a message");
+        }
+        if (string2.length() > 200 || string3.length() > 10000) {
+            return CrmMailController.reply(400, "The mail is too long");
+        }
+        if (!this.from.contains("@")) {
+            return CrmMailController.reply(500, "Company Gmail is not set up on the server");
+        }
+        if (!this.allow(users.getId())) {
+            return CrmMailController.reply(429, "Too many mails. Try again after some time.");
+        }
+        try {
+            MimeMessage mimeMessage = this.sender.createMimeMessage();
+            MimeMessageHelper mimeMessageHelper = new MimeMessageHelper(mimeMessage, false, "UTF-8");
+            mimeMessageHelper.setFrom(this.from, CrmMailController.name(users) + " (SARG Softech)");
+            if (CrmMailController.valid(users.getEmail())) {
+                mimeMessageHelper.setReplyTo(users.getEmail());
+            }
+            mimeMessageHelper.setTo(string);
+            mimeMessageHelper.setSubject(string2);
+            mimeMessageHelper.setText(string3, false);
+            this.sender.send(mimeMessage);
+        }
+        catch (Exception exception) {
+            return CrmMailController.reply(500, "Mail could not be sent. Check the company Gmail setup.");
+        }
+        return CrmMailController.reply(200, "Mail sent to " + string);
+    }
+
+    private synchronized boolean allow(Long l2) {
+        long l3 = System.currentTimeMillis();
+        Deque deque = this.recent.computeIfAbsent(l2, l -> new ArrayDeque());
+        while (!deque.isEmpty() && l3 - (Long)deque.peekFirst() > 3600000L) {
+            deque.removeFirst();
+        }
+        if (deque.size() >= 30) {
+            return false;
+        }
+        deque.addLast(l3);
+        return true;
+    }
+
+    private static ResponseEntity<?> reply(int n, String string) {
+        return ResponseEntity.status((int)n).body(Map.of("message", string));
+    }
+
+    private static boolean valid(String string) {
+        return string != null && string.matches("[^@\\s,;<>]+@[^@\\s,;<>]+\\.[^@\\s,;<>]+");
+    }
+
+    private static String text(Map<String, String> map, String string) {
+        return map.get(string) == null ? "" : map.get(string).trim();
+    }
+
+    private Users current(Authentication authentication) {
+        return this.userRepo.findByUsername(authentication.getName()).orElseThrow(() -> new RuntimeException("User not found"));
+    }
+
+    private boolean manager(Users users) {
+        return users.getRoles().stream().anyMatch(role -> "Admin".equals(role.getName()) || "HR".equals(role.getName()));
+    }
+
+    private static String name(Users users) {
+        String string = ((users.getFirstname() == null ? "" : users.getFirstname()) + " " + (users.getLastname() == null ? "" : users.getLastname())).trim();
+        return string.isEmpty() ? users.getUsername() : string;
+    }
+}
+
+// ===== com/sarg/CRM/Controller/NotificationController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.DTO.NotificationDto;
+import com.sarg.CRM.Service.NotificationService;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/notifications"})
+public class NotificationController {
+    @Autowired
+    private NotificationService notificationService;
+
+    @GetMapping(value={"/user/{userId}/today"})
+    public List<NotificationDto> getTodayUserNotifications(@PathVariable Long userId) {
+        return this.notificationService.getTodayUserNotifications(userId);
+    }
+
+    @GetMapping(value={"/user/{userId}"})
+    public ResponseEntity<List<NotificationDto>> getUserNotifications(@PathVariable Long userId) {
+        List<NotificationDto> notifications = this.notificationService.getNotificationsByUserId(userId);
+        return ResponseEntity.ok(notifications);
+    }
+
+    @GetMapping(value={"/by-user-and-date/{userId}/{date}"})
+    public ResponseEntity<Object> getByUserAndDate(@PathVariable Long userId, @PathVariable @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) Date date) {
+        List<Map<String, Object>> notifications = this.notificationService.getNotificationsByUserAndDate(userId, date);
+        if (notifications.isEmpty()) {
+            LinkedHashMap<String, String> response = new LinkedHashMap<String, String>();
+            response.put("message", "No notifications found for this user on the given date.");
+            return ResponseEntity.ok(response);
+        }
+        return ResponseEntity.ok(notifications);
+    }
+
+    @PutMapping(value={"/notifications/read/{notificationId}"})
+    public ResponseEntity<String> markAsRead(@PathVariable Long notificationId) {
+        this.notificationService.markNotificationAsRead(notificationId);
+        return ResponseEntity.ok((Object)"Notification marked as read");
+    }
+
+    @GetMapping(value={"/getByIdNote/{notificationId}"})
+    public ResponseEntity<Map<String, Object>> getNotificationById(@PathVariable Long notificationId) {
+        Map<String, Object> response = this.notificationService.getNotificationById(notificationId);
+        return ResponseEntity.ok(response);
+    }
+}
+
+// ===== com/sarg/CRM/DTO/NotificationDto.java =====
+package com.sarg.CRM.DTO;
+
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.time.LocalDateTime;
+import java.util.Date;
+
+public class NotificationDto {
+    private Long id;
+    private String message;
+    private String type;
+    private String status;
+    private Long projectId;
+    private String projectName;
+    private String projectDescription;
+    private String requirement;
+    private String modules;
+    private Date startDate;
+    private Date deadLineDate;
+    private Long taskId;
+    private String taskTitle;
+    private String taskDescription;
+    private String taskStatus;
+    private Date taskDueDate;
+    private Date taskAssignedDate;
+    private Long leaveRequestId;
+    private String leaveType;
+    private String leaveStatus;
+    private Date leaveStartDate;
+    private Date leaveEndDate;
+    private String leaveReason;
+    @JsonFormat(pattern="yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime createdAt;
+    @JsonFormat(pattern="yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime expiresAt;
+    private Boolean readStatus;
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getMessage() {
+        return this.message;
+    }
+
+    public void setMessage(String message) {
+        this.message = message;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return this.createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public Long getProjectId() {
+        return this.projectId;
+    }
+
+    public void setProjectId(Long projectId) {
+        this.projectId = projectId;
+    }
+
+    public String getProjectName() {
+        return this.projectName;
+    }
+
+    public void setProjectName(String projectName) {
+        this.projectName = projectName;
+    }
+
+    public String getProjectDescription() {
+        return this.projectDescription;
+    }
+
+    public void setProjectDescription(String projectDescription) {
+        this.projectDescription = projectDescription;
+    }
+
+    public String getRequirement() {
+        return this.requirement;
+    }
+
+    public void setRequirement(String requirement) {
+        this.requirement = requirement;
+    }
+
+    public String getModules() {
+        return this.modules;
+    }
+
+    public void setModules(String modules) {
+        this.modules = modules;
+    }
+
+    public Date getStartDate() {
+        return this.startDate;
+    }
+
+    public void setStartDate(Date startDate) {
+        this.startDate = startDate;
+    }
+
+    public Date getDeadLineDate() {
+        return this.deadLineDate;
+    }
+
+    public void setDeadLineDate(Date deadLineDate) {
+        this.deadLineDate = deadLineDate;
+    }
+
+    public String getType() {
+        return this.type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public LocalDateTime getExpiresAt() {
+        return this.expiresAt;
+    }
+
+    public void setExpiresAt(LocalDateTime expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Boolean getReadStatus() {
+        return this.readStatus;
+    }
+
+    public void setReadStatus(Boolean readStatus) {
+        this.readStatus = readStatus;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public Long getTaskId() {
+        return this.taskId;
+    }
+
+    public void setTaskId(Long taskId) {
+        this.taskId = taskId;
+    }
+
+    public String getTaskTitle() {
+        return this.taskTitle;
+    }
+
+    public void setTaskTitle(String taskTitle) {
+        this.taskTitle = taskTitle;
+    }
+
+    public String getTaskDescription() {
+        return this.taskDescription;
+    }
+
+    public void setTaskDescription(String taskDescription) {
+        this.taskDescription = taskDescription;
+    }
+
+    public String getTaskStatus() {
+        return this.taskStatus;
+    }
+
+    public void setTaskStatus(String taskStatus) {
+        this.taskStatus = taskStatus;
+    }
+
+    public Date getTaskDueDate() {
+        return this.taskDueDate;
+    }
+
+    public void setTaskDueDate(Date taskDueDate) {
+        this.taskDueDate = taskDueDate;
+    }
+
+    public Date getTaskAssignedDate() {
+        return this.taskAssignedDate;
+    }
+
+    public void setTaskAssignedDate(Date taskAssignedDate) {
+        this.taskAssignedDate = taskAssignedDate;
+    }
+
+    public Long getLeaveRequestId() {
+        return this.leaveRequestId;
+    }
+
+    public void setLeaveRequestId(Long leaveRequestId) {
+        this.leaveRequestId = leaveRequestId;
+    }
+
+    public String getLeaveType() {
+        return this.leaveType;
+    }
+
+    public void setLeaveType(String leaveType) {
+        this.leaveType = leaveType;
+    }
+
+    public String getLeaveStatus() {
+        return this.leaveStatus;
+    }
+
+    public void setLeaveStatus(String leaveStatus) {
+        this.leaveStatus = leaveStatus;
+    }
+
+    public Date getLeaveStartDate() {
+        return this.leaveStartDate;
+    }
+
+    public void setLeaveStartDate(Date leaveStartDate) {
+        this.leaveStartDate = leaveStartDate;
+    }
+
+    public Date getLeaveEndDate() {
+        return this.leaveEndDate;
+    }
+
+    public void setLeaveEndDate(Date leaveEndDate) {
+        this.leaveEndDate = leaveEndDate;
+    }
+
+    public String getLeaveReason() {
+        return this.leaveReason;
+    }
+
+    public void setLeaveReason(String leaveReason) {
+        this.leaveReason = leaveReason;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/ChatGroup.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.sarg.CRM.Entity.User;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import java.util.HashSet;
+import java.util.Set;
+
+@Entity
+public class ChatGroup {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String name;
+    @ManyToMany(fetch=FetchType.LAZY, cascade={CascadeType.ALL})
+    @JoinTable(name="group_members", joinColumns={@JoinColumn(name="group_id")}, inverseJoinColumns={@JoinColumn(name="user_id")})
+    @JsonIgnoreProperties(value={"groups"})
+    private Set<User> members = new HashSet<User>();
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return this.name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public Set<User> getMembers() {
+        return this.members;
+    }
+
+    public void setMembers(Set<User> members) {
+        this.members = members;
+    }
+
+    public boolean equals(Object o) {
+        if (o == this) {
+            return true;
+        }
+        if (!(o instanceof ChatGroup)) {
+            return false;
+        }
+        ChatGroup other = (ChatGroup)o;
+        if (!other.canEqual(this)) {
+            return false;
+        }
+        Long this$id = this.getId();
+        Long other$id = other.getId();
+        if (this$id == null ? other$id != null : !((Object)this$id).equals(other$id)) {
+            return false;
+        }
+        String this$name = this.getName();
+        String other$name = other.getName();
+        if (this$name == null ? other$name != null : !this$name.equals(other$name)) {
+            return false;
+        }
+        Set<User> this$members = this.getMembers();
+        Set<User> other$members = other.getMembers();
+        return !(this$members == null ? other$members != null : !((Object)this$members).equals(other$members));
+    }
+
+    protected boolean canEqual(Object other) {
+        return other instanceof ChatGroup;
+    }
+
+    public int hashCode() {
+        int PRIME = 59;
+        int result = 1;
+        Long $id = this.getId();
+        result = result * 59 + ($id == null ? 43 : ((Object)$id).hashCode());
+        String $name = this.getName();
+        result = result * 59 + ($name == null ? 43 : $name.hashCode());
+        Set<User> $members = this.getMembers();
+        result = result * 59 + ($members == null ? 43 : ((Object)$members).hashCode());
+        return result;
+    }
+
+    public String toString() {
+        return "ChatGroup(id=" + this.getId() + ", name=" + this.getName() + ", members=" + String.valueOf(this.getMembers()) + ")";
+    }
+}
+
+// ===== com/sarg/CRM/Entity/ChatMessage.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.ChatGroup;
+import com.sarg.CRM.Entity.User;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import java.time.LocalDateTime;
+
+@Entity
+public class ChatMessage {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne
+    private User sender;
+    @ManyToOne
+    private User receiver;
+    @ManyToOne
+    private ChatGroup group;
+    private String content;
+    private String fileUrl;
+    private LocalDateTime timestamp;
+    @ManyToOne
+    @JoinColumn(name="parent_message_id")
+    private ChatMessage parentMessage;
+    @Enumerated(value=EnumType.STRING)
+    private MessageStatus status = MessageStatus.SENT;
+    @Enumerated(value=EnumType.STRING)
+    private MessageType type;
+
+    public ChatMessage getParentMessage() {
+        return this.parentMessage;
+    }
+
+    public void setParentMessage(ChatMessage parentMessage) {
+        this.parentMessage = parentMessage;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public User getSender() {
+        return this.sender;
+    }
+
+    public void setSender(User sender) {
+        this.sender = sender;
+    }
+
+    public User getReceiver() {
+        return this.receiver;
+    }
+
+    public void setReceiver(User receiver) {
+        this.receiver = receiver;
+    }
+
+    public ChatGroup getGroup() {
+        return this.group;
+    }
+
+    public void setGroup(ChatGroup group) {
+        this.group = group;
+    }
+
+    public String getContent() {
+        return this.content;
+    }
+
+    public void setContent(String content) {
+        this.content = content;
+    }
+
+    public String getFileUrl() {
+        return this.fileUrl;
+    }
+
+    public void setFileUrl(String fileUrl) {
+        this.fileUrl = fileUrl;
+    }
+
+    public MessageType getType() {
+        return this.type;
+    }
+
+    public void setType(MessageType type) {
+        this.type = type;
+    }
+
+    public LocalDateTime getTimestamp() {
+        return this.timestamp;
+    }
+
+    public void setTimestamp(LocalDateTime timestamp) {
+        this.timestamp = timestamp;
+    }
+
+    public MessageStatus getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(MessageStatus status) {
+        this.status = status;
+    }
+
+    public boolean equals(Object o) {
+        if (o == this) {
+            return true;
+        }
+        if (!(o instanceof ChatMessage)) {
+            return false;
+        }
+        ChatMessage other = (ChatMessage)o;
+        if (!other.canEqual(this)) {
+            return false;
+        }
+        Long this$id = this.getId();
+        Long other$id = other.getId();
+        if (this$id == null ? other$id != null : !((Object)this$id).equals(other$id)) {
+            return false;
+        }
+        User this$sender = this.getSender();
+        User other$sender = other.getSender();
+        if (this$sender == null ? other$sender != null : !((Object)this$sender).equals(other$sender)) {
+            return false;
+        }
+        User this$receiver = this.getReceiver();
+        User other$receiver = other.getReceiver();
+        if (this$receiver == null ? other$receiver != null : !((Object)this$receiver).equals(other$receiver)) {
+            return false;
+        }
+        ChatGroup this$group = this.getGroup();
+        ChatGroup other$group = other.getGroup();
+        if (this$group == null ? other$group != null : !((Object)this$group).equals(other$group)) {
+            return false;
+        }
+        String this$content = this.getContent();
+        String other$content = other.getContent();
+        if (this$content == null ? other$content != null : !this$content.equals(other$content)) {
+            return false;
+        }
+        String this$fileUrl = this.getFileUrl();
+        String other$fileUrl = other.getFileUrl();
+        if (this$fileUrl == null ? other$fileUrl != null : !this$fileUrl.equals(other$fileUrl)) {
+            return false;
+        }
+        LocalDateTime this$timestamp = this.getTimestamp();
+        LocalDateTime other$timestamp = other.getTimestamp();
+        if (this$timestamp == null ? other$timestamp != null : !((Object)this$timestamp).equals(other$timestamp)) {
+            return false;
+        }
+        ChatMessage this$parentMessage = this.getParentMessage();
+        ChatMessage other$parentMessage = other.getParentMessage();
+        if (this$parentMessage == null ? other$parentMessage != null : !((Object)this$parentMessage).equals(other$parentMessage)) {
+            return false;
+        }
+        MessageStatus this$status = this.getStatus();
+        MessageStatus other$status = other.getStatus();
+        if (this$status == null ? other$status != null : !((Object)((Object)this$status)).equals((Object)other$status)) {
+            return false;
+        }
+        MessageType this$type = this.getType();
+        MessageType other$type = other.getType();
+        return !(this$type == null ? other$type != null : !((Object)((Object)this$type)).equals((Object)other$type));
+    }
+
+    protected boolean canEqual(Object other) {
+        return other instanceof ChatMessage;
+    }
+
+    public int hashCode() {
+        int PRIME = 59;
+        int result = 1;
+        Long $id = this.getId();
+        result = result * 59 + ($id == null ? 43 : ((Object)$id).hashCode());
+        User $sender = this.getSender();
+        result = result * 59 + ($sender == null ? 43 : ((Object)$sender).hashCode());
+        User $receiver = this.getReceiver();
+        result = result * 59 + ($receiver == null ? 43 : ((Object)$receiver).hashCode());
+        ChatGroup $group = this.getGroup();
+        result = result * 59 + ($group == null ? 43 : ((Object)$group).hashCode());
+        String $content = this.getContent();
+        result = result * 59 + ($content == null ? 43 : $content.hashCode());
+        String $fileUrl = this.getFileUrl();
+        result = result * 59 + ($fileUrl == null ? 43 : $fileUrl.hashCode());
+        LocalDateTime $timestamp = this.getTimestamp();
+        result = result * 59 + ($timestamp == null ? 43 : ((Object)$timestamp).hashCode());
+        ChatMessage $parentMessage = this.getParentMessage();
+        result = result * 59 + ($parentMessage == null ? 43 : ((Object)$parentMessage).hashCode());
+        MessageStatus $status = this.getStatus();
+        result = result * 59 + ($status == null ? 43 : ((Object)((Object)$status)).hashCode());
+        MessageType $type = this.getType();
+        result = result * 59 + ($type == null ? 43 : ((Object)((Object)$type)).hashCode());
+        return result;
+    }
+
+    public String toString() {
+        return "ChatMessage(id=" + this.getId() + ", sender=" + String.valueOf(this.getSender()) + ", receiver=" + String.valueOf(this.getReceiver()) + ", group=" + String.valueOf(this.getGroup()) + ", content=" + this.getContent() + ", fileUrl=" + this.getFileUrl() + ", timestamp=" + String.valueOf(this.getTimestamp()) + ", parentMessage=" + String.valueOf(this.getParentMessage()) + ", status=" + String.valueOf((Object)this.getStatus()) + ", type=" + String.valueOf((Object)this.getType()) + ")";
+    }
+
+    public static enum MessageType {
+        TEXT,
+        FILE,
+        IMAGE,
+        VIDEO;
+
+    }
+
+    public static enum MessageStatus {
+        SENT,
+        DELIVERED,
+        SEEN;
+
+    }
+}
+
+// ===== com/sarg/CRM/Entity/Notification.java =====
+package com.sarg.CRM.Entity;
+
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import java.time.LocalDateTime;
+
+@Entity
+public class Notification {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long id;
+    private String message;
+    @Column(name="type", length=50)
+    @Enumerated(value=EnumType.STRING)
+    private NotificationType type;
+    @ManyToOne
+    @JoinColumn(name="recipient_id")
+    private Users recipient;
+    @ManyToOne
+    @JoinColumn(name="project_id")
+    private Project project;
+    @ManyToOne
+    @JoinColumn(name="task_id", nullable=true)
+    private Task task;
+    @ManyToOne
+    @JoinColumn(name="leave_id")
+    private LeaveRequest leaveRequest;
+    private LocalDateTime createdAt = LocalDateTime.of(2025, 9, 10, 10, 30);
+    private boolean readStatus = false;
+    private LocalDateTime expiresAt;
+
+    public Notification() {
+    }
+
+    public Notification(Long id, String message, NotificationType type, Users recipient, Project project, Task task, LocalDateTime createdAt, boolean readStatus, LocalDateTime expiresAt) {
+        this.id = id;
+        this.message = message;
+        this.type = type;
+        this.recipient = recipient;
+        this.project = project;
+        this.task = task;
+        this.createdAt = createdAt;
+        this.readStatus = readStatus;
+        this.expiresAt = expiresAt;
+    }
+
+    public Long getId() {
+        return this.id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getMessage() {
+        return this.message;
+    }
+
+    public void setMessage(String message) {
+        this.message = message;
+    }
+
+    public Users getRecipient() {
+        return this.recipient;
+    }
+
+    public void setRecipient(Users recipient) {
+        this.recipient = recipient;
+    }
+
+    public Project getProject() {
+        return this.project;
+    }
+
+    public void setProject(Project project) {
+        this.project = project;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return this.createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public boolean isReadStatus() {
+        return this.readStatus;
+    }
+
+    public void setReadStatus(boolean readStatus) {
+        this.readStatus = readStatus;
+    }
+
+    public NotificationType getType() {
+        return this.type;
+    }
+
+    public void setType(NotificationType type) {
+        this.type = type;
+    }
+
+    public LocalDateTime getExpiresAt() {
+        return this.expiresAt;
+    }
+
+    public void setExpiresAt(LocalDateTime expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Task getTask() {
+        return this.task;
+    }
+
+    public void setTask(Task task) {
+        this.task = task;
+    }
+
+    public LeaveRequest getLeaveRequest() {
+        return this.leaveRequest;
+    }
+
+    public void setLeaveRequest(LeaveRequest leaveRequest) {
+        this.leaveRequest = leaveRequest;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/NotificationType.java =====
+package com.sarg.CRM.Entity;
+
+public enum NotificationType {
+    PROJECT_ASSIGNED,
+    TEAM_MEMBER_ASSIGNED,
+    TEAM_MEMBER_REMOVED,
+    PROJECT_ACCEPTED,
+    PROJECT_REJECTED,
+    PROJECT_COMPLETED,
+    PROJECT_DEADLINE_REMINDER,
+    PROJECT_OVERDUE,
+    TASK_ASSIGNED,
+    TASK_ACCEPTED,
+    TASK_REJECTED,
+    TASK_COMPLETED,
+    TASK_VERIFIED,
+    TASK_DEADLINE_REMINDER,
+    TASK_OVERDUE,
+    DAILY_REPORT_REMINDER,
+    DAILY_REPORT_SUBMITTED,
+    DAILY_REPORT_VERIFIED,
+    LEAVE_REQUESTED,
+    LEAVE_APPROVED,
+    LEAVE_REJECTED,
+    LEAVE_TODAY_ALERT;
+
+}
+
+// ===== com/sarg/CRM/Repository/ChatGroupRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.ChatGroup;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface ChatGroupRepository
+extends JpaRepository<ChatGroup, Long> {
+}
+
+// ===== com/sarg/CRM/Repository/ChatMessageRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.ChatMessage;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface ChatMessageRepository
+extends JpaRepository<ChatMessage, Long> {
+    public List<ChatMessage> findBySenderIdAndReceiverId(Long var1, Long var2);
+
+    public List<ChatMessage> findByGroupId(Long var1);
+
+    public void deleteBySenderIdOrReceiverId(Long var1, Long var2);
+
+    @Query(value="SELECT u, c.content, c.timestamp FROM User u JOIN ChatMessage c ON (u.id = c.sender.id OR u.id = c.receiver.id) WHERE (c.sender.id = :userId OR c.receiver.id = :userId) AND c.timestamp = (SELECT MAX(c2.timestamp) FROM ChatMessage c2 WHERE (c2.sender.id = u.id AND c2.receiver.id = :userId) OR (c2.sender.id = :userId AND c2.receiver.id = u.id))")
+    public List<Object[]> findChatUsersWithLatestMessage(@Param(value="userId") Long var1);
+}
+
+// ===== com/sarg/CRM/Repository/NotificationRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.Notification;
+import jakarta.transaction.Transactional;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface NotificationRepository
+extends JpaRepository<Notification, Long> {
+    public List<Notification> findByRecipient_IdOrderByCreatedAtDesc(Long var1);
+
+    @Query(value="SELECT n FROM Notification n WHERE n.recipient.id = :userId ORDER BY n.createdAt DESC")
+    public List<Notification> findNotificationsByUser(@Param(value="userId") Long var1);
+
+    @Query(value="SELECT * FROM notification n WHERE n.recipient_id = :userId AND DATE(n.created_at) = CURDATE() ORDER BY n.created_at DESC", nativeQuery=true)
+    public List<Notification> findTodayNotificationsByUser(@Param(value="userId") Long var1);
+
+    @Modifying
+    @Query(value="UPDATE Notification n SET n.recipient = NULL WHERE n.recipient.id = :userId")
+    public void detachUserFromNotifications(@Param(value="userId") Long var1);
+
+    @Transactional
+    public void deleteByExpiresAtBefore(LocalDateTime var1);
+
+    @Query(value="SELECT n FROM Notification n WHERE n.recipient.id = :userId AND DATE(n.createdAt) = :date ORDER BY n.createdAt DESC")
+    public List<Notification> findByUserIdAndDate(@Param(value="userId") Long var1, @Param(value="date") LocalDate var2);
+
+    @Query(value="SELECT n FROM Notification n WHERE n.recipient.id = :userId AND DATE(n.createdAt) = :date AND n.readStatus = false ORDER BY n.createdAt DESC")
+    public List<Notification> findUnreadByUserIdAndDate(@Param(value="userId") Long var1, @Param(value="date") LocalDate var2);
+
+    @Query(value="SELECT COUNT(n) FROM Notification n WHERE n.recipient.id = :userId AND DATE(n.createdAt) = :date AND n.readStatus = false")
+    public Long countUnreadByUserIdAndDate(@Param(value="userId") Long var1, @Param(value="date") LocalDate var2);
+
+    @Modifying
+    @Transactional
+    @Query(value="DELETE FROM Notification n WHERE n.leaveRequest.leaveId IN :leaveIds")
+    public void deleteByLeaveRequestIds(@Param(value="leaveIds") List<Long> var1);
+}
+
+// ===== com/sarg/CRM/Service/ChatFileStorageService.java =====
+package com.sarg.CRM.Service;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class ChatFileStorageService {
+    @Value(value="${app.chat-media:ChatMedia}")
+    private String MEDIA_DIR;
+
+    public String storeFile(MultipartFile file) throws IOException {
+        if (file == null || file.isEmpty()) {
+            return null;
+        }
+        File mediaDir = new File(this.MEDIA_DIR);
+        if (!mediaDir.exists()) {
+            mediaDir.mkdirs();
+        }
+        String originalFileName = file.getOriginalFilename();
+        String sanitizedFileName = System.currentTimeMillis() + "_" + originalFileName.replaceAll("[^a-zA-Z0-9.-]", "_");
+        Path filePath = Path.of(this.MEDIA_DIR, sanitizedFileName);
+        Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
+        return "/Sarg/api/chat/files/" + sanitizedFileName;
+    }
+}
+
+// ===== com/sarg/CRM/Service/ChatGroupService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.ChatGroup;
+import com.sarg.CRM.Entity.User;
+import com.sarg.CRM.Repository.ChatGroupRepository;
+import com.sarg.CRM.Repository.UserRepository;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class ChatGroupService {
+    @Autowired
+    private ChatGroupRepository chatGroupRepository;
+    @Autowired
+    private UserRepository userRepository;
+
+    public ChatGroup createGroup(ChatGroup group) {
+        return (ChatGroup)this.chatGroupRepository.save(group);
+    }
+
+    public ChatGroup getGroup(Long id) {
+        return this.chatGroupRepository.findById(id).orElse(null);
+    }
+
+    public ChatGroup addMember(Long groupId, Long userId) {
+        ChatGroup group = this.chatGroupRepository.findById(groupId).orElse(null);
+        User user = this.userRepository.findById(userId).orElse(null);
+        if (group != null && user != null) {
+            group.getMembers().add(user);
+            return (ChatGroup)this.chatGroupRepository.save(group);
+        }
+        return null;
+    }
+
+    public List<User> getGroupMembers(Long groupId) {
+        ChatGroup group = this.chatGroupRepository.findById(groupId).orElse(null);
+        return group != null ? new ArrayList<User>(group.getMembers()) : new ArrayList();
+    }
+
+    public Optional<User> getMemberById(Long groupId, Long userId) {
+        Optional group = this.chatGroupRepository.findById(groupId);
+        if (group.isPresent()) {
+            return ((ChatGroup)group.get()).getMembers().stream().filter(user -> user.getId().equals(userId)).findFirst();
+        }
+        return Optional.empty();
+    }
+
+    public void removeGroup(Long id) {
+        this.chatGroupRepository.deleteById(id);
+    }
+
+    public String removeMember(Long userId, Long groupId) {
+        Optional optionalGroup = this.chatGroupRepository.findById(groupId);
+        Optional optionalUser = this.userRepository.findById(userId);
+        if (optionalGroup.isEmpty()) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "Group not found");
+        }
+        if (optionalUser.isEmpty()) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "User not found");
+        }
+        ChatGroup group = (ChatGroup)optionalGroup.get();
+        User user = (User)optionalUser.get();
+        if (!group.getMembers().contains(user)) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.BAD_REQUEST, "User is not a member of the group");
+        }
+        group.getMembers().remove(user);
+        this.chatGroupRepository.save(group);
+        return "User removed from group successfully";
+    }
+
+    public String updateGroupName(Long groupId, String newName) {
+        Optional optionalGroup = this.chatGroupRepository.findById(groupId);
+        if (optionalGroup.isEmpty()) {
+            throw new ResponseStatusException((HttpStatusCode)HttpStatus.NOT_FOUND, "Group not found");
+        }
+        ChatGroup group = (ChatGroup)optionalGroup.get();
+        group.setName(newName);
+        this.chatGroupRepository.save(group);
+        return "Group name updated successfully";
+    }
+}
+
+// ===== com/sarg/CRM/Service/ChatMessageService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.ChatGroup;
+import com.sarg.CRM.Entity.ChatMessage;
+import com.sarg.CRM.Entity.User;
+import com.sarg.CRM.Repository.ChatGroupRepository;
+import com.sarg.CRM.Repository.ChatMessageRepository;
+import com.sarg.CRM.Service.ChatFileStorageService;
+import com.sarg.CRM.Service.ChatGroupService;
+import com.sarg.CRM.Service.UserService;
+import jakarta.persistence.EntityNotFoundException;
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class ChatMessageService {
+    @Autowired
+    private ChatMessageRepository chatMessageRepository;
+    @Autowired
+    private ChatGroupRepository chatGroupRepository;
+    @Autowired
+    private UserService userService;
+    @Autowired
+    private ChatGroupService chatGroupService;
+    @Autowired
+    private SimpMessagingTemplate messagingTemplate;
+    @Autowired
+    private ChatFileStorageService chatFileStorageService;
+
+    public ChatMessage sendMessage(Long senderId, Long receiverId, String content) {
+        ChatMessage message = new ChatMessage();
+        message.setSender(this.userService.getUser(senderId));
+        message.setReceiver(this.userService.getUser(receiverId));
+        message.setContent(content);
+        message.setTimestamp(LocalDateTime.now());
+        message.setStatus(ChatMessage.MessageStatus.SENT);
+        ChatMessage savedMessage = (ChatMessage)this.chatMessageRepository.save(message);
+        this.messagingTemplate.convertAndSendToUser(receiverId.toString(), "/queue/messages", (Object)savedMessage);
+        return savedMessage;
+    }
+
+    public List<ChatMessage> getMessages(Long senderId, Long receiverId) {
+        return this.chatMessageRepository.findBySenderIdAndReceiverId(senderId, receiverId);
+    }
+
+    public List<Map<String, Object>> getChatUsersWithLatestMessage(Long userId) {
+        List<Object[]> results = this.chatMessageRepository.findChatUsersWithLatestMessage(userId);
+        ArrayList<Map<String, Object>> chatList = new ArrayList<Map<String, Object>>();
+        for (Object[] result : results) {
+            User user = (User)result[0];
+            String messageText = (String)result[1];
+            LocalDateTime timestamp = (LocalDateTime)result[2];
+            HashMap<String, Object> chatInfo = new HashMap<String, Object>();
+            chatInfo.put("userId", user.getId());
+            chatInfo.put("username", user.getUsername());
+            chatInfo.put("message", messageText);
+            chatInfo.put("timestamp", timestamp);
+            chatList.add(chatInfo);
+        }
+        return chatList;
+    }
+
+    public boolean deletePersonalMessage(Long messageId, Long userId) {
+        Optional optionalMessage = this.chatMessageRepository.findById(messageId);
+        if (optionalMessage.isPresent()) {
+            ChatMessage message = (ChatMessage)optionalMessage.get();
+            if (message.getSender().getId().equals(userId) || message.getReceiver().getId().equals(userId)) {
+                this.chatMessageRepository.deleteById(messageId);
+                return true;
+            }
+            throw new IllegalArgumentException("User does not have permission to delete this message.");
+        }
+        throw new EntityNotFoundException("Message not found.");
+    }
+
+    public ChatMessage sendGroupMessage(Long senderId, Long groupId, String content) {
+        ChatMessage message = new ChatMessage();
+        message.setSender(this.userService.getUser(senderId));
+        message.setGroup(this.chatGroupService.getGroup(groupId));
+        message.setContent(content);
+        message.setTimestamp(LocalDateTime.now());
+        message.setStatus(ChatMessage.MessageStatus.SENT);
+        ChatMessage savedMessage = (ChatMessage)this.chatMessageRepository.save(message);
+        this.messagingTemplate.convertAndSend((Object)("/topic/group/" + groupId), (Object)savedMessage);
+        return savedMessage;
+    }
+
+    public List<ChatMessage> getGroupMessages(Long groupId) {
+        return this.chatMessageRepository.findByGroupId(groupId);
+    }
+
+    public ChatMessage updateMessageStatus(Long messageId, ChatMessage.MessageStatus status) {
+        ChatMessage message = this.chatMessageRepository.findById(messageId).orElse(null);
+        if (message != null) {
+            message.setStatus(status);
+            return (ChatMessage)this.chatMessageRepository.save(message);
+        }
+        return null;
+    }
+
+    public ChatMessage replyToMessage(Long senderId, Long parentMessageId, String content) {
+        ChatMessage parentMessage = this.chatMessageRepository.findById(parentMessageId).orElse(null);
+        if (parentMessage == null) {
+            return null;
+        }
+        ChatMessage replyMessage = new ChatMessage();
+        replyMessage.setSender(this.userService.getUser(senderId));
+        replyMessage.setContent(content);
+        replyMessage.setTimestamp(LocalDateTime.now());
+        replyMessage.setStatus(ChatMessage.MessageStatus.SENT);
+        replyMessage.setParentMessage(parentMessage);
+        if (parentMessage.getGroup() != null) {
+            replyMessage.setGroup(parentMessage.getGroup());
+        } else {
+            replyMessage.setReceiver(parentMessage.getSender().getId().equals(senderId) ? parentMessage.getReceiver() : parentMessage.getSender());
+        }
+        ChatMessage savedReply = (ChatMessage)this.chatMessageRepository.save(replyMessage);
+        this.messagingTemplate.convertAndSendToUser(replyMessage.getReceiver().getId().toString(), "/queue/messages", (Object)savedReply);
+        return savedReply;
+    }
+
+    public List<ChatMessage> forwardMessage(Long senderId, Long messageId, Long receiverId, Long groupId) {
+        User sender = this.userService.getUser(senderId);
+        if (sender == null) {
+            throw new EntityNotFoundException("Sender not found with ID: " + senderId);
+        }
+        ChatMessage originalMessage = (ChatMessage)this.chatMessageRepository.findById(messageId).orElseThrow(() -> new EntityNotFoundException("Original message not found with ID: " + messageId));
+        ArrayList<ChatMessage> forwardedMessages = new ArrayList<ChatMessage>();
+        if (receiverId != null) {
+            User receiver = this.userService.getUser(receiverId);
+            if (receiver == null) {
+                throw new EntityNotFoundException("Receiver not found with ID: " + receiverId);
+            }
+            ChatMessage forwardedToUser = new ChatMessage();
+            forwardedToUser.setSender(sender);
+            forwardedToUser.setReceiver(receiver);
+            forwardedToUser.setContent(originalMessage.getContent());
+            forwardedToUser.setTimestamp(LocalDateTime.now());
+            forwardedToUser.setStatus(ChatMessage.MessageStatus.SENT);
+            forwardedToUser.setParentMessage(originalMessage);
+            ChatMessage savedUserMessage = (ChatMessage)this.chatMessageRepository.save(forwardedToUser);
+            forwardedMessages.add(savedUserMessage);
+            this.messagingTemplate.convertAndSendToUser(receiverId.toString(), "/queue/messages", (Object)savedUserMessage);
+        }
+        if (groupId != null) {
+            ChatGroup group = this.chatGroupService.getGroup(groupId);
+            if (group == null) {
+                throw new EntityNotFoundException("Group not found with ID: " + groupId);
+            }
+            ChatMessage forwardedToGroup = new ChatMessage();
+            forwardedToGroup.setSender(sender);
+            forwardedToGroup.setGroup(group);
+            forwardedToGroup.setContent(originalMessage.getContent());
+            forwardedToGroup.setTimestamp(LocalDateTime.now());
+            forwardedToGroup.setStatus(ChatMessage.MessageStatus.SENT);
+            forwardedToGroup.setParentMessage(originalMessage);
+            ChatMessage savedGroupMessage = (ChatMessage)this.chatMessageRepository.save(forwardedToGroup);
+            forwardedMessages.add(savedGroupMessage);
+            this.messagingTemplate.convertAndSend((Object)("/topic/group/" + groupId), (Object)savedGroupMessage);
+        }
+        if (forwardedMessages.isEmpty()) {
+            throw new IllegalArgumentException("Receiver ID or Group ID must be provided.");
+        }
+        return forwardedMessages;
+    }
+
+    public ChatMessage sendImageOrVideo(Long senderId, Long receiverId, Long groupId, MultipartFile file) throws IOException {
+        ChatMessage chatMessage = new ChatMessage();
+        chatMessage.setSender(this.userService.getUser(senderId));
+        chatMessage.setTimestamp(LocalDateTime.now());
+        chatMessage.setStatus(ChatMessage.MessageStatus.SENT);
+        if (groupId != null) {
+            ChatGroup group = (ChatGroup)this.chatGroupRepository.findById(groupId).orElseThrow(() -> new RuntimeException("Group not found"));
+            chatMessage.setGroup(group);
+        } else if (receiverId != null) {
+            chatMessage.setReceiver(this.userService.getUser(receiverId));
+        } else {
+            throw new IllegalArgumentException("Either receiverId or groupId must be provided.");
+        }
+        if (file != null && !file.isEmpty()) {
+            String fileUrl = this.chatFileStorageService.storeFile(file);
+            chatMessage.setFileUrl(fileUrl);
+            String fileName = file.getOriginalFilename().toLowerCase();
+            if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg") || fileName.endsWith(".png") || fileName.endsWith(".gif")) {
+                chatMessage.setType(ChatMessage.MessageType.IMAGE);
+            } else if (fileName.endsWith(".mp4") || fileName.endsWith(".avi") || fileName.endsWith(".mov")) {
+                chatMessage.setType(ChatMessage.MessageType.VIDEO);
+            } else {
+                chatMessage.setType(ChatMessage.MessageType.FILE);
+            }
+        } else {
+            chatMessage.setType(ChatMessage.MessageType.TEXT);
+        }
+        return (ChatMessage)this.chatMessageRepository.save(chatMessage);
+    }
+}
+
+// ===== com/sarg/CRM/Service/EmailService.java =====
+package com.sarg.CRM.Service;
+
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.stereotype.Service;
+
+@Service
+public class EmailService {
+    @Autowired
+    private JavaMailSender javaMailSender;
+
+    public void sendEmail(String to, String subject, String htmlContent) {
+        try {
+            MimeMessage message = this.javaMailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, 3, "UTF-8");
+            helper.setFrom("user@example.com", "Sarg Softech HR Team");
+            helper.setTo(to);
+            helper.setSubject(subject);
+            String plainText = "This is an interview update from Sarg Softech. Please check your email in HTML mode for more details.";
+            helper.setText(plainText, htmlContent);
+            this.javaMailSender.send(message);
+            System.out.println("\u2705 Email sent to: " + to);
+        }
+        catch (Exception e) {
+            System.err.println("\u274c Failed to send email to: " + to);
+            e.printStackTrace();
+        }
+    }
+
+    public void sendEmailToCandidate(String toEmail, String subject, String htmlContent) {
+        try {
+            MimeMessage message = this.javaMailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true);
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(htmlContent, true);
+            helper.setFrom("user@example.com");
+            this.javaMailSender.send(message);
+            System.out.println("Email sent to " + toEmail);
+        }
+        catch (MessagingException e) {
+            System.err.println("Email send failed: " + e.getMessage());
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/GmailService.java =====
+package com.sarg.CRM.Service;
+
+import jakarta.annotation.PostConstruct;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import java.util.Properties;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.stereotype.Service;
+
+@Service
+public class GmailService {
+    @Autowired
+    private JavaMailSender mailSender;
+
+    @PostConstruct
+    public void configureMailSenderTimeouts() {
+        JavaMailSender javaMailSender = this.mailSender;
+        if (javaMailSender instanceof JavaMailSenderImpl) {
+            JavaMailSenderImpl javaMailSender2 = (JavaMailSenderImpl)javaMailSender;
+            Properties props = javaMailSender2.getJavaMailProperties();
+            props.put("mail.smtp.connectiontimeout", "10000");
+            props.put("mail.smtp.timeout", "10000");
+            props.put("mail.smtp.writetimeout", "10000");
+        }
+    }
+
+    public void sendOtpEmail(String to, String otp) {
+        String subject = "OTP for the SargCRM Portal";
+        String plainTextMessage = "Dear user,\n\nYour OTP is: " + otp + "\nIt is valid for 5 minutes.\n\nDo not share this OTP with anyone.\n\nBest regards,\nSarg Team";
+        String htmlMessage = "<p>Dear user,</p><p><b>" + otp + "</b> is your OTP for the SargCRM Portal.<br>It is valid for <b>5 minutes</b>.</p><p style='color:red;'>Do not share this OTP with anybody else.</p><br><p>Best regards,<br><b>Sarg Team</b></p>";
+        try {
+            MimeMessage mimeMessage = this.mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
+            helper.setTo(to);
+            helper.setSubject("OTP for the SargCRM Portal");
+            helper.setText(plainTextMessage, htmlMessage);
+            this.mailSender.send(mimeMessage);
+        }
+        catch (MessagingException e) {
+            e.printStackTrace();
+            throw new RuntimeException("Failed to send OTP email to: " + to, e);
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/MailService.java =====
+package com.sarg.CRM.Service;
+
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.stereotype.Service;
+
+@Service
+public class MailService {
+    @Autowired
+    private JavaMailSender mailSender;
+
+    public void sendEmail(String to, String subject, String content) throws MessagingException {
+        MimeMessage message = this.mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, true);
+        helper.setTo(to);
+        helper.setSubject(subject);
+        helper.setText(content, true);
+        helper.setFrom("user@example.com");
+        this.mailSender.send(message);
+    }
+}
+
+// ===== com/sarg/CRM/Service/NotificationService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.NotificationDto;
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.Notification;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Entity.Project;
+import com.sarg.CRM.Entity.Task;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.NotificationRepository;
+import com.sarg.CRM.Repository.ProjectRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import jakarta.transaction.Transactional;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+@Service
+public class NotificationService {
+    @Autowired
+    private NotificationRepository notificationRepository;
+    @Autowired
+    private JavaMailSender mailSender;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private ProjectRepository projectRepository;
+
+    public List<NotificationDto> getNotificationsByUserId(Long userId) {
+        List<Notification> notifications = this.notificationRepository.findByRecipient_IdOrderByCreatedAtDesc(userId);
+        return notifications.stream().map(notification -> {
+            NotificationDto dto = new NotificationDto();
+            dto.setId(notification.getId());
+            dto.setMessage(notification.getMessage());
+            dto.setCreatedAt(notification.getCreatedAt());
+            if (notification.getProject() != null) {
+                dto.setProjectId(notification.getProject().getId());
+                dto.setProjectName(notification.getProject().getPname());
+                dto.setProjectDescription(notification.getProject().getDescription());
+                dto.setStartDate(Date.from(notification.getProject().getStartDate().atZone(ZoneId.systemDefault()).toInstant()));
+                dto.setDeadLineDate(Date.from(notification.getProject().getDeadLineDate().atZone(ZoneId.systemDefault()).toInstant()));
+            }
+            return dto;
+        }).collect(Collectors.toList());
+    }
+
+    public List<NotificationDto> getTodayUserNotifications(Long userId) {
+        List<Notification> notifications = this.notificationRepository.findTodayNotificationsByUser(userId);
+        return notifications.stream().map(this::mapToDto).collect(Collectors.toList());
+    }
+
+    private NotificationDto mapToDto(Notification notification) {
+        NotificationDto dto = new NotificationDto();
+        dto.setId(notification.getId());
+        dto.setMessage(notification.getMessage());
+        dto.setType(notification.getType().toString());
+        dto.setCreatedAt(notification.getCreatedAt());
+        dto.setExpiresAt(notification.getExpiresAt());
+        if (notification.getProject() != null) {
+            dto.setProjectName(notification.getProject().getPname());
+        }
+        return dto;
+    }
+
+    @Transactional
+    public void markAsRead(Long notificationId) {
+        Notification n = (Notification)this.notificationRepository.findById(notificationId).orElseThrow(() -> new RuntimeException("Notification not found"));
+        n.setReadStatus(true);
+        this.notificationRepository.save(n);
+    }
+
+    @Scheduled(fixedRate=3600000L)
+    @Transactional
+    public void deleteExpiredNotifications() {
+        this.notificationRepository.deleteByExpiresAtBefore(LocalDateTime.now());
+    }
+
+    @Transactional
+    public void markNotificationAsRead(Long notificationId) {
+        Notification notification = (Notification)this.notificationRepository.findById(notificationId).orElseThrow(() -> new RuntimeException("Notification not found"));
+        notification.setReadStatus(true);
+        this.notificationRepository.save(notification);
+    }
+
+    public List<Map<String, Object>> getNotificationsByUserAndDate(Long userId, Date date) {
+        LocalDate localDate = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        List<Notification> notifications = this.notificationRepository.findUnreadByUserIdAndDate(userId, localDate);
+        return notifications.stream().map(n -> {
+            LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
+            response.put("id", n.getId());
+            response.put("message", n.getMessage());
+            response.put("createdAt", n.getCreatedAt());
+            response.put("type", n.getType() != null ? n.getType().toString() : null);
+            response.put("readStatus", n.isReadStatus());
+            LinkedHashMap<String, Object> project = new LinkedHashMap<String, Object>();
+            if (n.getProject() != null) {
+                project.put("projectId", n.getProject().getId());
+                project.put("projectName", n.getProject().getPname());
+                project.put("projectDescription", n.getProject().getDescription());
+                if (n.getProject().getStartDate() != null) {
+                    project.put("startDate", Date.from(n.getProject().getStartDate().atZone(ZoneId.systemDefault()).toInstant()));
+                }
+                if (n.getProject().getDeadLineDate() != null) {
+                    project.put("deadLineDate", Date.from(n.getProject().getDeadLineDate().atZone(ZoneId.systemDefault()).toInstant()));
+                }
+            }
+            response.put("project", project);
+            LinkedHashMap<String, Object> task = new LinkedHashMap<String, Object>();
+            if (n.getTask() != null) {
+                task.put("taskId", n.getTask().getId());
+                task.put("taskTitle", n.getTask().getTitle());
+                task.put("taskStatus", n.getTask().getStatus());
+                if (n.getTask().getDueDate() != null) {
+                    task.put("taskDueDate", Date.from(n.getTask().getDueDate().atZone(ZoneId.systemDefault()).toInstant()));
+                }
+                if (n.getTask().getAssignedDate() != null) {
+                    task.put("taskAssignedDate", Date.from(n.getTask().getAssignedDate().atZone(ZoneId.systemDefault()).toInstant()));
+                }
+            }
+            response.put("task", task);
+            LinkedHashMap<String, Object> leave = new LinkedHashMap<String, Object>();
+            if (n.getLeaveRequest() != null) {
+                leave.put("leaveRequestId", n.getLeaveRequest().getLeaveId());
+                leave.put("leaveType", n.getLeaveRequest().getLeaveType());
+                leave.put("leaveStatus", n.getLeaveRequest().getStatus());
+            }
+            response.put("leaveRequest", leave);
+            return response;
+        }).toList();
+    }
+
+    public Map<String, Object> getNotificationById(Long notificationId) {
+        Notification n = (Notification)this.notificationRepository.findById(notificationId).orElseThrow(() -> new RuntimeException("Notification not found"));
+        LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
+        response.put("id", n.getId());
+        response.put("message", n.getMessage());
+        response.put("createdAt", n.getCreatedAt());
+        response.put("type", n.getType() != null ? n.getType().toString() : null);
+        response.put("readStatus", n.isReadStatus());
+        LinkedHashMap<String, Object> project = new LinkedHashMap<String, Object>();
+        if (n.getProject() != null) {
+            project.put("projectId", n.getProject().getId());
+            project.put("projectName", n.getProject().getPname());
+            project.put("projectDescription", n.getProject().getDescription());
+            if (n.getProject().getStartDate() != null) {
+                project.put("startDate", Date.from(n.getProject().getStartDate().atZone(ZoneId.systemDefault()).toInstant()));
+            }
+            if (n.getProject().getDeadLineDate() != null) {
+                project.put("deadLineDate", Date.from(n.getProject().getDeadLineDate().atZone(ZoneId.systemDefault()).toInstant()));
+            }
+        }
+        response.put("project", project);
+        LinkedHashMap<String, Object> task = new LinkedHashMap<String, Object>();
+        if (n.getTask() != null) {
+            task.put("taskId", n.getTask().getId());
+            task.put("taskTitle", n.getTask().getTitle());
+            task.put("taskStatus", n.getTask().getStatus());
+            if (n.getTask().getDueDate() != null) {
+                task.put("taskDueDate", Date.from(n.getTask().getDueDate().atZone(ZoneId.systemDefault()).toInstant()));
+            }
+            if (n.getTask().getAssignedDate() != null) {
+                task.put("taskAssignedDate", Date.from(n.getTask().getAssignedDate().atZone(ZoneId.systemDefault()).toInstant()));
+            }
+        }
+        response.put("task", task);
+        LinkedHashMap<String, Object> leave = new LinkedHashMap<String, Object>();
+        if (n.getLeaveRequest() != null) {
+            leave.put("leaveRequestId", n.getLeaveRequest().getLeaveId());
+            leave.put("leaveType", n.getLeaveRequest().getLeaveType());
+            leave.put("leaveStatus", n.getLeaveRequest().getStatus());
+        }
+        response.put("leaveRequest", leave);
+        return response;
+    }
+
+    @Transactional
+    public Notification sendNotification(Long recipientId, Project project, String message, NotificationType type) {
+        Users recipient = (Users)this.userRepo.findById(recipientId).orElseThrow(() -> new RuntimeException("Recipient not found with id: " + recipientId));
+        Notification notification = new Notification();
+        notification.setRecipient(recipient);
+        notification.setProject(project);
+        notification.setMessage(message);
+        notification.setType(type);
+        notification.setCreatedAt(LocalDateTime.now());
+        notification.setReadStatus(false);
+        return (Notification)this.notificationRepository.save(notification);
+    }
+
+    public void sendTaskNotification(Users recipient, Task task, NotificationType type) {
+        Notification notification = new Notification();
+        notification.setRecipient(recipient);
+        notification.setTask(task);
+        notification.setType(type);
+        notification.setCreatedAt(LocalDateTime.now());
+        notification.setExpiresAt(LocalDateTime.now().plusHours(24L));
+        switch (type) {
+            case TASK_ASSIGNED: {
+                notification.setMessage("\ud83d\udcdd New Task '" + task.getTitle() + "' assigned to you in project '" + task.getProjectId().getPname() + "'");
+                break;
+            }
+            case TASK_ACCEPTED: {
+                notification.setMessage(" New Task Accepted : " + task.getTitle() + "' assigned to you in project '" + task.getProjectId().getPname() + "'");
+                break;
+            }
+            case TASK_VERIFIED: {
+                notification.setMessage("\u2705 Your task '" + task.getTitle() + "' has been verified by Team Leader.");
+                break;
+            }
+            case TASK_REJECTED: {
+                notification.setMessage("\u274c Your task '" + task.getTitle() + "' was rejected by Team Leader. Please review.");
+                break;
+            }
+            case TASK_COMPLETED: {
+                notification.setMessage("\ud83c\udfaf Task '" + task.getTitle() + "' has been marked completed.");
+                break;
+            }
+            default: {
+                notification.setMessage("\ud83d\udd14 Task update: " + task.getTitle());
+            }
+        }
+        this.notificationRepository.save(notification);
+    }
+
+    public void sendLeaveNotification(Users recipient, LeaveRequest leave, NotificationType type) {
+        Notification notification = new Notification();
+        notification.setRecipient(recipient);
+        notification.setType(type);
+        notification.setLeaveRequest(leave);
+        notification.setCreatedAt(LocalDateTime.now());
+        notification.setExpiresAt(LocalDateTime.now().plusDays(7L));
+        switch (type) {
+            case LEAVE_REQUESTED: {
+                notification.setMessage("\ud83d\udcdd Leave request from " + leave.getFirstname() + " " + leave.getLastname() + " from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()) + ". Reason: " + leave.getReason());
+                break;
+            }
+            case LEAVE_APPROVED: {
+                notification.setMessage("\u2705 Leave approved for " + leave.getFirstname() + " " + leave.getLastname() + " from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()));
+                break;
+            }
+            case LEAVE_REJECTED: {
+                notification.setMessage("\u274c Leave rejected for " + leave.getFirstname() + " " + leave.getLastname() + " from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()));
+                break;
+            }
+            case LEAVE_TODAY_ALERT: {
+                notification.setMessage("\ud83d\udd14 Today is leave for " + leave.getFirstname() + " " + leave.getLastname());
+                break;
+            }
+            default: {
+                notification.setMessage("\ud83d\udd14 Leave update for " + leave.getFirstname());
+            }
+        }
+        this.notificationRepository.save(notification);
+    }
+}

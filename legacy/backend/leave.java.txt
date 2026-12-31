@@ -1,0 +1,1855 @@
+// ===== com/sarg/CRM/Controller/AdminLeaveController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Service.LeaveService;
+import com.sarg.CRM.Service.NotificationService;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user"})
+public class AdminLeaveController {
+    @Autowired
+    private LeaveService leaveService;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private NotificationService notificationService;
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+
+    @PutMapping(value={"/admin/approve-hr-leave/{leaveId}"})
+    public ResponseEntity<String> approveHRLeave(@PathVariable Long leaveId) {
+        return this.leaveService.updateHRLeaveStatus(leaveId, "APPROVED");
+    }
+
+    @PutMapping(value={"/admin/reject-hr-leave/{leaveId}"})
+    public ResponseEntity<String> rejectHRLeave(@PathVariable Long leaveId) {
+        return this.leaveService.updateHRLeaveStatus(leaveId, "REJECTED");
+    }
+
+    @GetMapping(value={"/admin/hr-leave-requests"})
+    public ResponseEntity<Map<String, Object>> getHRLeaveRequestsForAdmin() {
+        List<LeaveRequest> hrLeaves = this.leaveRequestRepository.findByRequestedByRoleAndSeenByAdminFalse("HR");
+        HashMap<String, Object> response = new HashMap<String, Object>();
+        response.put("data", hrLeaves);
+        if (hrLeaves.isEmpty()) {
+            response.put("message", "No pending requests for Admin.");
+        } else {
+            response.put("message", "You have " + hrLeaves.size() + " new leave notification(s).");
+        }
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping(value={"/admin/hr-leave/{leaveId}/status"})
+    public ResponseEntity<String> updateHRLeaveStatus(@PathVariable Long leaveId, @RequestParam String status) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        if (leave.isSeenByAdmin()) {
+            return ResponseEntity.badRequest().body((Object)("This leave has already been " + leave.getAdminStatus() + " by Admin."));
+        }
+        if (!"HR".equalsIgnoreCase(leave.getRequestedByRole())) {
+            return ResponseEntity.badRequest().body((Object)"This leave is not requested by HR.");
+        }
+        leave.setStatus(status.toUpperCase());
+        leave.setAdminStatus(status.toUpperCase());
+        leave.setSeenByAdmin(true);
+        leave.setSeenByHR(false);
+        leave.setActiveForAdmin(false);
+        leave.setActiveForHR(false);
+        if ("APPROVED".equalsIgnoreCase(status)) {
+            Users user = leave.getUser();
+            long days = ChronoUnit.DAYS.between(leave.getFromDate(), leave.getToDate()) + 1L;
+            int updatedTaken = user.getTakenleaves() + (int)days;
+            user.setTakenleaves(updatedTaken);
+            user.setBalanceleave(Math.max(0, 24 - updatedTaken));
+            if (updatedTaken > 24) {
+                leave.setLeavePaymentType("UNPAID");
+                int unpaid = Math.min((int)days, updatedTaken - 24);
+                leave.setUnpaidLeaveDays(unpaid);
+            } else {
+                leave.setLeavePaymentType("PAID");
+                leave.setUnpaidLeaveDays(0);
+            }
+            this.userRepo.save(user);
+        }
+        this.leaveRequestRepository.save(leave);
+        this.notificationService.sendLeaveNotification(leave.getUser(), leave, "APPROVED".equalsIgnoreCase(status) ? NotificationType.LEAVE_APPROVED : NotificationType.LEAVE_REJECTED);
+        return ResponseEntity.ok((Object)("HR leave " + status.toUpperCase() + " by Admin and notification sent."));
+    }
+
+    @GetMapping(value={"/admin/leaves/pending"})
+    public ResponseEntity<List<LeaveRequest>> getPendingLeavesForAdmin() {
+        List<LeaveRequest> pendingLeaves = this.leaveRequestRepository.findPendingLeavesForAdminFromHR();
+        return ResponseEntity.ok(pendingLeaves);
+    }
+
+    @PutMapping(value={"/admin/leave/reactivate/{leaveId}"})
+    public ResponseEntity<String> reactivateLeaveForAdmin(@PathVariable Long leaveId) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isPresent()) {
+            LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+            leave.setActiveForAdmin(true);
+            this.leaveRequestRepository.save(leave);
+            return ResponseEntity.ok((Object)"Leave reactivated for Admin");
+        }
+        return ResponseEntity.status((int)404).body((Object)"Leave not found");
+    }
+}
+
+// ===== com/sarg/CRM/Controller/ApprovalRequestController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Repository.FinalJobApplicationRepository;
+import com.sarg.CRM.Service.ApprovalRequestService;
+import jakarta.mail.MessagingException;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.UrlResource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user/approval"})
+public class ApprovalRequestController {
+    @Autowired
+    private ApprovalRequestService approvalRequestService;
+    @Autowired
+    private FinalJobApplicationRepository finalJobApplicationRepository;
+
+    @PostMapping(value={"/send-approval-request"})
+    public ResponseEntity<String> sendApprovalRequest(@RequestParam Long candidateId, @RequestParam String toEmail) {
+        try {
+            this.approvalRequestService.sendInterviewApprovalRequest(candidateId, toEmail);
+            return ResponseEntity.ok((Object)"\u2705 Approval request email sent successfully.");
+        }
+        catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body((Object)("\u274c " + e.getMessage()));
+        }
+        catch (MessagingException e) {
+            return ResponseEntity.internalServerError().body((Object)("\u274c Error sending email: " + e.getMessage()));
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body((Object)"\u274c Server error occurred.");
+        }
+    }
+
+    @GetMapping(value={"/handle"})
+    public String handleAdminApproval(@RequestParam Long candidateId, @RequestParam boolean decision) {
+        return decision ? "Candidate Approved." : "Candidate Rejected.";
+    }
+
+    @PostMapping(value={"/upload-resume"})
+    public ResponseEntity<String> uploadResume(@RequestParam Long candidateId, @RequestParam MultipartFile file) {
+        try {
+            String response = this.approvalRequestService.uploadResume(candidateId, file);
+            return ResponseEntity.ok((Object)response);
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body((Object)("upload faild: " + e.getMessage()));
+        }
+    }
+
+    @GetMapping(value={"/download"})
+    public ResponseEntity<?> downloadResume(@RequestParam Long candidateId) {
+        try {
+            UrlResource file = this.approvalRequestService.downloadResume(candidateId);
+            String fileName = this.approvalRequestService.getResumeFileName(candidateId);
+            return ((ResponseEntity.BodyBuilder)ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM).header("Content-Disposition", new String[]{"attachment; filename=\"" + fileName + "\""})).body((Object)file);
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("status", 500, "message", e.getMessage()));
+        }
+    }
+
+    @GetMapping(value={"find-resume/{CandidateId}"})
+    public String getResumeFileName(@PathVariable Long CandidateId) {
+        return this.approvalRequestService.getResumeFileName(CandidateId);
+    }
+
+    @DeleteMapping(value={"delete-resume/{candidateId}"})
+    public ResponseEntity<Map<String, Object>> deleteResume(@PathVariable Long candidateId) {
+        try {
+            String message = this.approvalRequestService.deleteResume(candidateId);
+            return ResponseEntity.ok(Map.of("status", 200, "message", message));
+        }
+        catch (Exception e) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("status", 500, "message", e.getMessage()));
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/LeaveController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Utility.LeavePdfExporter;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@CrossOrigin(value={"*"})
+@RequestMapping(value={"/Sarg/api/user"})
+public class LeaveController {
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+    private final LeavePdfExporter exporter = new LeavePdfExporter();
+
+    @GetMapping(value={"/leaves/export/pdf/all"})
+    public void exportAllLeaves(HttpServletResponse response) throws IOException {
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=all_leave_report.pdf");
+        List leaveList = this.leaveRequestRepository.findAll();
+        try {
+            this.exporter.exportAllLeaves(leaveList, (OutputStream)response.getOutputStream());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @GetMapping(value={"/leaves/export/pdf"})
+    public void exportApprovedLeaves(HttpServletResponse response) throws IOException {
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=approved_leave_report.pdf");
+        List<LeaveRequest> leaveList = this.leaveRequestRepository.findByStatusIgnoreCase("approved");
+        try {
+            this.exporter.exportAllApproved(leaveList, (OutputStream)response.getOutputStream());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @GetMapping(value={"/leaves/export/pdf/month"})
+    public void exportMonthlyApprovedLeaves(@RequestParam int month, @RequestParam int year, HttpServletResponse response) throws IOException {
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=monthly_leave_report.pdf");
+        List leaveList = this.leaveRequestRepository.findAll();
+        try {
+            this.exporter.exportByMonth(leaveList, month, year, (OutputStream)response.getOutputStream());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @GetMapping(value={"/leaves/export/pdf/year"})
+    public void exportYearlyApprovedLeaves(@RequestParam int year, HttpServletResponse response) throws IOException {
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=yearly_leave_report.pdf");
+        List leaveList = this.leaveRequestRepository.findAll();
+        try {
+            this.exporter.exportByYear(leaveList, year, (OutputStream)response.getOutputStream());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @GetMapping(value={"/leaves/export/pdf/employee"})
+    public void exportEmployeeApprovedLeaves(@RequestParam Long userId, HttpServletResponse response) throws IOException {
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=employee_leave_report.pdf");
+        List leaveList = this.leaveRequestRepository.findAll();
+        try {
+            this.exporter.exportByEmployee(leaveList, userId, (OutputStream)response.getOutputStream());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @GetMapping(value={"/leaves/export/pdf/employee/month"})
+    public void exportEmployeeMonthlyLeaves(@RequestParam Long userId, @RequestParam int month, @RequestParam int year, HttpServletResponse response) throws IOException {
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=employee_monthly_leave_report.pdf");
+        List leaveList = this.leaveRequestRepository.findAll();
+        try {
+            this.exporter.exportByEmployeeAndMonth(leaveList, userId, month, year, (OutputStream)response.getOutputStream());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @GetMapping(value={"/leaves/export/pdf/employee/year"})
+    public void exportEmployeeYearlyLeaves(@RequestParam Long userId, @RequestParam int year, HttpServletResponse response) throws IOException {
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=employee_yearly_leave_report.pdf");
+        List leaveList = this.leaveRequestRepository.findAll();
+        try {
+            this.exporter.exportByEmployeeAndYear(leaveList, userId, year, (OutputStream)response.getOutputStream());
+        }
+        catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/LeaveGuard.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.Attendance;
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.AttendanceRepository;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+
+public class LeaveGuard {
+    private static final Pattern DECIDE = Pattern.compile("/(?:update-status|tl/approve|tl/reject|approve-hr-leave|reject-hr-leave|leave/reactivate)/(\\d+)$|/hr-leave/(\\d+)/status$");
+
+    private static Users current(UserRepo userRepo) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication == null || !authentication.isAuthenticated() ? null : (Users)userRepo.findByUsername(authentication.getName()).orElse(null);
+    }
+
+    private static boolean has(Users users, String string) {
+        return users != null && users.getRoles().stream().anyMatch(role -> string.equals(role.getName()));
+    }
+
+    @RestController
+    public static class Who {
+        @Autowired
+        private UserRepo users;
+        @Autowired
+        private LeaveRequestRepository leaves;
+        @Autowired
+        private AttendanceRepository attendance;
+
+        @GetMapping(value={"/Sarg/api/leaveguard/summary"})
+        public Map<String, Object> summary() {
+            Users users = LeaveGuard.current(this.users);
+            boolean bl = LeaveGuard.has(users, "Admin");
+            if (!bl && !LeaveGuard.has(users, "HR")) {
+                throw new ResponseStatusException((HttpStatusCode)HttpStatus.FORBIDDEN);
+            }
+            LocalDate localDate = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+            List list = this.leaves.findAll();
+            ArrayList arrayList = new ArrayList();
+            ArrayList<String> arrayList2 = new ArrayList<String>();
+            for (Users users2 : this.users.findAll()) {
+                Object object2;
+                String string = ((users2.getFirstname() == null ? "" : users2.getFirstname()) + " " + (users2.getLastname() == null ? "" : users2.getLastname())).trim();
+                if (string.isEmpty()) {
+                    string = users2.getUsername();
+                }
+                if (!bl && LeaveGuard.has(users2, "Admin")) {
+                    arrayList2.add(string);
+                    continue;
+                }
+                if (Boolean.FALSE.equals(users2.getActive())) continue;
+                long l = 0L;
+                long l2 = 0L;
+                int n = 0;
+                for (Object object2 : list) {
+                    if (((LeaveRequest)object2).getUser() == null || !((LeaveRequest)object2).getUser().getId().equals(users2.getId()) || ((LeaveRequest)object2).getFromDate() == null) continue;
+                    if ("PENDING".equalsIgnoreCase(((LeaveRequest)object2).getStatus())) {
+                        ++n;
+                    }
+                    if (!"APPROVED".equalsIgnoreCase(((LeaveRequest)object2).getStatus()) || ((LeaveRequest)object2).getFromDate().getYear() != localDate.getYear() || ((LeaveRequest)object2).getToDate() == null) continue;
+                    long l3 = ChronoUnit.DAYS.between(((LeaveRequest)object2).getFromDate(), ((LeaveRequest)object2).getToDate()) + 1L;
+                    if (String.valueOf(((LeaveRequest)object2).getLeaveType()).toLowerCase().contains("sick")) {
+                        l2 += l3;
+                        continue;
+                    }
+                    l += l3;
+                }
+                Object object3 = null;
+                for (Attendance attendance : this.attendance.findByUserAndLoginTimeBetween(users2, localDate.atStartOfDay(), localDate.plusDays(1L).atStartOfDay())) {
+                    if (object3 != null) continue;
+                    object3 = attendance.getStatus();
+                }
+                object2 = new HashMap<String, Object>();
+                object2.put("name", string);
+                object2.put("username", users2.getUsername());
+                object2.put("paid", l);
+                object2.put("sick", l2);
+                object2.put("pending", n);
+                object2.put("today", object3);
+                arrayList.add(object2);
+            }
+            return Map.of("rows", arrayList, "hidden", arrayList2);
+        }
+
+        @GetMapping(value={"/Sarg/api/leaveguard/me"})
+        public Map<String, Object> me() {
+            Users users = LeaveGuard.current(this.users);
+            return Map.of("manager", LeaveGuard.has(users, "Admin") || LeaveGuard.has(users, "HR"));
+        }
+    }
+
+    @ControllerAdvice
+    public static class HideAdmin
+    implements ResponseBodyAdvice<Object> {
+        @Autowired
+        private UserRepo users;
+
+        public boolean supports(MethodParameter methodParameter, Class clazz) {
+            return methodParameter.getContainingClass().getSimpleName().equals("WorkSessionController");
+        }
+
+        public Object beforeBodyWrite(Object object2, MethodParameter methodParameter, MediaType mediaType, Class clazz, ServerHttpRequest serverHttpRequest, ServerHttpResponse serverHttpResponse) {
+            List list;
+            Map map;
+            Object object3;
+            block4: {
+                block3: {
+                    if (!serverHttpRequest.getURI().getPath().endsWith("/work/report") || !(object2 instanceof Map) || !((object3 = (map = (Map)object2).get("rows")) instanceof List)) break block3;
+                    list = (List)object3;
+                    if (!LeaveGuard.has(LeaveGuard.current(this.users), "Admin")) break block4;
+                }
+                return object2;
+            }
+            object3 = new HashSet();
+            for (Users users : this.users.findAll()) {
+                if (!LeaveGuard.has(users, "Admin")) continue;
+                object3.add((String)users.getUsername());
+            }
+            HashMap hashMap = new HashMap(map);
+            hashMap.put("rows", list.stream().filter(object -> {
+                Map map;
+                return !(object instanceof Map && object3.contains((map = (Map)object).get("username")));
+            }).toList());
+            return hashMap;
+        }
+    }
+
+    @Configuration
+    public static class Rules
+    implements WebMvcConfigurer,
+    HandlerInterceptor {
+        @Autowired
+        private UserRepo users;
+        @Autowired
+        private LeaveRequestRepository leaves;
+
+        public void addInterceptors(InterceptorRegistry interceptorRegistry) {
+            interceptorRegistry.addInterceptor((HandlerInterceptor)this).addPathPatterns(new String[]{"/Sarg/api/user/**"});
+        }
+
+        public boolean preHandle(HttpServletRequest httpServletRequest, HttpServletResponse httpServletResponse, Object object) throws Exception {
+            boolean bl;
+            String string = httpServletRequest.getRequestURI();
+            if (httpServletRequest.getMethod().equals("GET")) {
+                if (string.endsWith("/hr/leave-requests")) {
+                    for (LeaveRequest leaveRequest : this.leaves.findByStatus("PENDING")) {
+                        this.skipTeamLeader(leaveRequest);
+                    }
+                }
+                return true;
+            }
+            if (httpServletRequest.getMethod().equals("OPTIONS")) {
+                return true;
+            }
+            Matcher matcher = DECIDE.matcher(string);
+            if (!matcher.find()) {
+                return true;
+            }
+            Users users = LeaveGuard.current(this.users);
+            boolean bl2 = LeaveGuard.has(users, "Admin");
+            LeaveRequest leaveRequest = this.leaves.findById(Long.valueOf(matcher.group(1) != null ? matcher.group(1) : matcher.group(2))).orElse(null);
+            boolean bl3 = leaveRequest != null && "HR".equalsIgnoreCase(leaveRequest.getRequestedByRole());
+            boolean bl4 = bl = bl2 || LeaveGuard.has(users, "HR") && !bl3 && !string.contains("/admin/");
+            if (!bl || string.contains("/tl/")) {
+                httpServletResponse.setStatus(users == null ? 401 : 403);
+                httpServletResponse.setContentType("text/plain;charset=UTF-8");
+                httpServletResponse.getWriter().write("Only HR or Admin can approve or reject leave");
+                return false;
+            }
+            if (leaveRequest != null) {
+                this.skipTeamLeader(leaveRequest);
+            }
+            return true;
+        }
+
+        private void skipTeamLeader(LeaveRequest leaveRequest) {
+            if (!leaveRequest.isSeenByTL()) {
+                leaveRequest.setSeenByTL(true);
+                leaveRequest.setTlStatus("NOT_REQUIRED");
+                this.leaves.save(leaveRequest);
+            }
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Controller/LeaveSummaryController.java =====
+package com.sarg.CRM.Controller;
+
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import java.time.LocalDate;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(value={"/Sarg/api/work/leave-summary"})
+public class LeaveSummaryController {
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private LeaveRequestRepository leaves;
+
+    @GetMapping
+    public ResponseEntity<Object> mine(Authentication authentication) {
+        Users users;
+        Users users2 = users = authentication == null ? null : (Users)this.userRepo.findByUsername(authentication.getName()).orElse(null);
+        if (users == null) {
+            return ResponseEntity.status((int)401).body(Map.of("message", "Please log in again"));
+        }
+        int n = 0;
+        int n2 = 0;
+        int n3 = 0;
+        int n4 = 0;
+        int[] nArray = new int[12];
+        int n5 = LocalDate.now().getYear();
+        for (LeaveRequest leaveRequest : this.leaves.findByUserId(users.getId())) {
+            if (leaveRequest.getFromDate() == null || leaveRequest.getFromDate().getYear() != n5) continue;
+            if ("PENDING".equalsIgnoreCase(leaveRequest.getStatus())) {
+                ++n4;
+            }
+            if (!"APPROVED".equalsIgnoreCase(leaveRequest.getStatus())) continue;
+            int n6 = leaveRequest.getLeaveDays() == null ? 0 : leaveRequest.getLeaveDays();
+            int n7 = leaveRequest.getFromDate().getMonthValue() - 1;
+            nArray[n7] = nArray[n7] + n6;
+            String string = String.valueOf(leaveRequest.getLeaveType()).toLowerCase();
+            if (string.contains("sick")) {
+                n += n6;
+                continue;
+            }
+            if (string.contains("paid") && !string.contains("unpaid")) {
+                n2 += n6;
+                continue;
+            }
+            n3 += n6;
+        }
+        return ResponseEntity.ok(Map.of("sick", n, "paid", n2, "other", n3, "pending", n4, "months", nArray));
+    }
+}
+
+// ===== com/sarg/CRM/DTO/EmployeeLeaveInfoDTO.java =====
+package com.sarg.CRM.DTO;
+
+public class EmployeeLeaveInfoDTO {
+    private String employmentCategory;
+    private String workLocation;
+    private String supervisorName;
+    private String reasonOfLeaving;
+    private String eligibleForRehire;
+
+    public String getEmploymentCategory() {
+        return this.employmentCategory;
+    }
+
+    public void setEmploymentCategory(String employmentCategory) {
+        this.employmentCategory = employmentCategory;
+    }
+
+    public String getWorkLocation() {
+        return this.workLocation;
+    }
+
+    public void setWorkLocation(String workLocation) {
+        this.workLocation = workLocation;
+    }
+
+    public String getSupervisorName() {
+        return this.supervisorName;
+    }
+
+    public void setSupervisorName(String supervisorName) {
+        this.supervisorName = supervisorName;
+    }
+
+    public String getReasonOfLeaving() {
+        return this.reasonOfLeaving;
+    }
+
+    public void setReasonOfLeaving(String reasonOfLeaving) {
+        this.reasonOfLeaving = reasonOfLeaving;
+    }
+
+    public String getEligibleForRehire() {
+        return this.eligibleForRehire;
+    }
+
+    public void setEligibleForRehire(String eligibleForRehire) {
+        this.eligibleForRehire = eligibleForRehire;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/LeaveRequestDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+
+public class LeaveRequestDto {
+    private Long userId;
+    private String leaveType;
+    private LocalDate fromDate;
+    private LocalDate toDate;
+    private String reason;
+    private String status = "PENDING";
+    private boolean seenByTLStatus = false;
+    private boolean seenByHRStatus = false;
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public boolean isSeenByTLStatus() {
+        return this.seenByTLStatus;
+    }
+
+    public void setSeenByTLStatus(boolean seenByTLStatus) {
+        this.seenByTLStatus = seenByTLStatus;
+    }
+
+    public boolean isSeenByHRStatus() {
+        return this.seenByHRStatus;
+    }
+
+    public void setSeenByHRStatus(boolean seenByHRStatus) {
+        this.seenByHRStatus = seenByHRStatus;
+    }
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getLeaveType() {
+        return this.leaveType;
+    }
+
+    public void setLeaveType(String leaveType) {
+        this.leaveType = leaveType;
+    }
+
+    public LocalDate getFromDate() {
+        return this.fromDate;
+    }
+
+    public void setFromDate(LocalDate fromDate) {
+        this.fromDate = fromDate;
+    }
+
+    public LocalDate getToDate() {
+        return this.toDate;
+    }
+
+    public void setToDate(LocalDate toDate) {
+        this.toDate = toDate;
+    }
+
+    public String getReason() {
+        return this.reason;
+    }
+
+    public void setReason(String reason) {
+        this.reason = reason;
+    }
+}
+
+// ===== com/sarg/CRM/DTO/LeaveRequestResponseDto.java =====
+package com.sarg.CRM.DTO;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+public class LeaveRequestResponseDto {
+    private Long userId;
+    private Long leaveId;
+    private String firstname;
+    private String lastname;
+    private String email;
+    private String leaveType;
+    private LocalDate fromDate;
+    private LocalDate toDate;
+    private LocalDateTime appliedOn;
+    private String reason;
+    private String status;
+    private String tlStatus;
+    private Integer leaveDays;
+
+    public Long getUserId() {
+        return this.userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public Long getLeaveId() {
+        return this.leaveId;
+    }
+
+    public void setLeaveId(Long leaveId) {
+        this.leaveId = leaveId;
+    }
+
+    public String getLastname() {
+        return this.lastname;
+    }
+
+    public void setLastname(String lastname) {
+        this.lastname = lastname;
+    }
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getLeaveType() {
+        return this.leaveType;
+    }
+
+    public void setLeaveType(String leaveType) {
+        this.leaveType = leaveType;
+    }
+
+    public LocalDate getFromDate() {
+        return this.fromDate;
+    }
+
+    public void setFromDate(LocalDate fromDate) {
+        this.fromDate = fromDate;
+    }
+
+    public LocalDate getToDate() {
+        return this.toDate;
+    }
+
+    public void setToDate(LocalDate toDate) {
+        this.toDate = toDate;
+    }
+
+    public LocalDateTime getAppliedOn() {
+        return this.appliedOn;
+    }
+
+    public void setAppliedOn(LocalDateTime appliedOn) {
+        this.appliedOn = appliedOn;
+    }
+
+    public String getReason() {
+        return this.reason;
+    }
+
+    public void setReason(String reason) {
+        this.reason = reason;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getTlStatus() {
+        return this.tlStatus;
+    }
+
+    public void setTlStatus(String tlStatus) {
+        this.tlStatus = tlStatus;
+    }
+
+    public Integer getLeaveDays() {
+        return this.leaveDays;
+    }
+
+    public void setLeaveDays(Integer leaveDays) {
+        this.leaveDays = leaveDays;
+    }
+}
+
+// ===== com/sarg/CRM/Entity/LeaveRequest.java =====
+package com.sarg.CRM.Entity;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.sarg.CRM.Entity.Users;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name="leave_requests")
+public class LeaveRequest {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private Long leaveId;
+    @ManyToOne
+    @JoinColumn(name="user_id")
+    @JsonIgnore
+    private Users user;
+    private String email;
+    private String leaveType;
+    private LocalDate fromDate;
+    private LocalDate toDate;
+    private String reason;
+    private String status = "PENDING";
+    private String firstname;
+    private String lastname;
+    private LocalDateTime appliedOn;
+    @Column(name="seen_bytl")
+    private boolean seenByTL = false;
+    @Column(name="tl_status")
+    private String tlStatus;
+    @Column(name="seen_byhr")
+    private boolean seenByHR = false;
+    private Integer leaveDays;
+    @Column(name="Req_byRole")
+    private String requestedByRole;
+    @Column(name="seen_byadmin")
+    private Boolean seenByAdmin = false;
+    @Column(name="admin_status")
+    private String adminStatus;
+    private String leavePaymentType;
+    @Column(name="unpaid_leave_days")
+    private Integer unpaidLeaveDays;
+    @Column(name="notification_message")
+    private String notificationMessage;
+    @Column(name="is_seen_by_employee")
+    private Boolean isSeenByEmployee = false;
+    @Column(name="hr_notification_message", columnDefinition="TEXT")
+    private String hrNotificationMessage;
+    @Column(name="active_for_hr")
+    private Boolean activeForHR = true;
+    @Column(name="active_for_Admin")
+    private Boolean activeForAdmin = true;
+
+    public String getEmail() {
+        return this.email;
+    }
+
+    public Long getLeaveId() {
+        return this.leaveId;
+    }
+
+    public void setLeaveId(Long leaveId) {
+        this.leaveId = leaveId;
+    }
+
+    public String getLeaveType() {
+        return this.leaveType;
+    }
+
+    public void setLeaveType(String leaveType) {
+        this.leaveType = leaveType;
+    }
+
+    public LocalDate getFromDate() {
+        return this.fromDate;
+    }
+
+    public void setFromDate(LocalDate fromDate) {
+        this.fromDate = fromDate;
+    }
+
+    public LocalDate getToDate() {
+        return this.toDate;
+    }
+
+    public void setToDate(LocalDate toDate) {
+        this.toDate = toDate;
+    }
+
+    public Boolean getSeenByEmployee() {
+        return this.isSeenByEmployee;
+    }
+
+    public String getReason() {
+        return this.reason;
+    }
+
+    public void setReason(String reason) {
+        this.reason = reason;
+    }
+
+    public String getStatus() {
+        return this.status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public LocalDateTime getAppliedOn() {
+        return this.appliedOn;
+    }
+
+    public void setAppliedOn(LocalDateTime appliedOn) {
+        this.appliedOn = appliedOn;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public boolean isSeenByTL() {
+        return this.seenByTL;
+    }
+
+    public void setSeenByTL(boolean seenByTL) {
+        this.seenByTL = seenByTL;
+    }
+
+    public String getTlStatus() {
+        return this.tlStatus;
+    }
+
+    public void setTlStatus(String tlStatus) {
+        this.tlStatus = tlStatus;
+    }
+
+    public boolean isSeenByHR() {
+        return this.seenByHR;
+    }
+
+    public void setSeenByHR(boolean seenByHR) {
+        this.seenByHR = seenByHR;
+    }
+
+    public Users getUser() {
+        return this.user;
+    }
+
+    public String getFirstname() {
+        return this.firstname;
+    }
+
+    public void setFirstname(String firstname) {
+        this.firstname = firstname;
+    }
+
+    public String getLastname() {
+        return this.lastname;
+    }
+
+    public void setLastname(String lastname) {
+        this.lastname = lastname;
+    }
+
+    public void setUser(Users user) {
+        this.user = user;
+    }
+
+    public Integer getLeaveDays() {
+        return this.leaveDays;
+    }
+
+    public void setLeaveDays(Integer leaveDays) {
+        this.leaveDays = leaveDays;
+    }
+
+    public String getRequestedByRole() {
+        return this.requestedByRole;
+    }
+
+    public void setRequestedByRole(String requestedByRole) {
+        this.requestedByRole = requestedByRole;
+    }
+
+    public boolean isSeenByAdmin() {
+        return this.seenByAdmin;
+    }
+
+    public void setSeenByAdmin(boolean seenByAdmin) {
+        this.seenByAdmin = seenByAdmin;
+    }
+
+    public String getAdminStatus() {
+        return this.adminStatus;
+    }
+
+    public void setAdminStatus(String adminStatus) {
+        this.adminStatus = adminStatus;
+    }
+
+    public Boolean getSeenByAdmin() {
+        return this.seenByAdmin;
+    }
+
+    public void setSeenByAdmin(Boolean seenByAdmin) {
+        this.seenByAdmin = seenByAdmin;
+    }
+
+    public String getLeavePaymentType() {
+        return this.leavePaymentType;
+    }
+
+    public void setLeavePaymentType(String leavePaymentType) {
+        this.leavePaymentType = leavePaymentType;
+    }
+
+    public Integer getUnpaidLeaveDays() {
+        return this.unpaidLeaveDays;
+    }
+
+    public void setUnpaidLeaveDays(Integer unpaidLeaveDays) {
+        this.unpaidLeaveDays = unpaidLeaveDays;
+    }
+
+    public String getNotificationMessage() {
+        return this.notificationMessage;
+    }
+
+    public void setNotificationMessage(String notificationMessage) {
+        this.notificationMessage = notificationMessage;
+    }
+
+    public Boolean isSeenByEmployee() {
+        return this.isSeenByEmployee;
+    }
+
+    public void setSeenByEmployee(Boolean seenByEmployee) {
+        this.isSeenByEmployee = seenByEmployee;
+    }
+
+    public String getHrNotificationMessage() {
+        return this.hrNotificationMessage;
+    }
+
+    public void setHrNotificationMessage(String hrNotificationMessage) {
+        this.hrNotificationMessage = hrNotificationMessage;
+    }
+
+    public boolean isActiveForHR() {
+        return this.activeForHR;
+    }
+
+    public void setActiveForHR(Boolean activeForHR) {
+        this.activeForHR = activeForHR;
+    }
+
+    public boolean isActiveForAdmin() {
+        return this.activeForAdmin;
+    }
+
+    public void setActiveForAdmin(Boolean activeForAdmin) {
+        this.activeForAdmin = activeForAdmin;
+    }
+}
+
+// ===== com/sarg/CRM/Repository/LeaveRequestRepository.java =====
+package com.sarg.CRM.Repository;
+
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.Users;
+import jakarta.transaction.Transactional;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface LeaveRequestRepository
+extends JpaRepository<LeaveRequest, Long> {
+    public List<LeaveRequest> findByStatus(String var1);
+
+    public List<LeaveRequest> findBySeenByTLFalseAndRequestedByRoleIgnoreCase(String var1);
+
+    public List<LeaveRequest> findByUserId(Long var1);
+
+    public List<LeaveRequest> findBySeenByTLTrueAndSeenByHRFalse();
+
+    public List<LeaveRequest> findByFromDateLessThanEqualAndToDateGreaterThanEqual(LocalDate var1, LocalDate var2);
+
+    @Query(value="SELECT COUNT(DISTINCT l.user.id) FROM LeaveRequest l WHERE UPPER(l.status) = 'APPROVED' AND l.fromDate <= :today AND l.toDate >= :today AND l.user.active = true AND l.user.id NOT IN (SELECT a.user.id FROM Attendance a WHERE a.date = :today AND a.loginTime IS NOT NULL)")
+    public long countApprovedUsersOnDateWithoutAttendance(@Param(value="today") LocalDate var1);
+
+    @Query(value="SELECT lr FROM LeaveRequest lr WHERE MONTH(lr.fromDate) = :month AND YEAR(lr.fromDate) = :year")
+    public List<LeaveRequest> findByMonthAndYear(@Param(value="month") int var1, @Param(value="year") int var2);
+
+    @Query(value="SELECT lr FROM LeaveRequest lr WHERE YEAR(lr.fromDate) = :year")
+    public List<LeaveRequest> findByYear(@Param(value="year") int var1);
+
+    @Query(value="SELECT lr FROM LeaveRequest lr WHERE lr.user.id = :userId AND MONTH(lr.fromDate) = :month AND YEAR(lr.fromDate) = :year")
+    public List<LeaveRequest> findByUserIdAndMonthAndYear(@Param(value="userId") Long var1, @Param(value="month") int var2, @Param(value="year") int var3);
+
+    @Query(value="SELECT lr FROM LeaveRequest lr WHERE lr.status = 'Approved' AND FUNCTION('MONTH', lr.fromDate) = :month AND FUNCTION('YEAR', lr.fromDate) = :year")
+    public List<LeaveRequest> findApprovedLeavesByMonthAndYear(@Param(value="month") int var1, @Param(value="year") int var2);
+
+    @Query(value="SELECT lr FROM LeaveRequest lr WHERE lr.status = 'Approved' AND FUNCTION('YEAR', lr.fromDate) = :year")
+    public List<LeaveRequest> findApprovedLeavesByYear(@Param(value="year") int var1);
+
+    public List<LeaveRequest> findByStatusIgnoreCase(String var1);
+
+    public List<LeaveRequest> findByRequestedByRoleAndSeenByAdminFalse(String var1);
+
+    public List<LeaveRequest> findByRequestedByRoleAndSeenByHRFalse(String var1);
+
+    @Query(value="SELECT l FROM LeaveRequest l WHERE l.user.id = :userId AND (MONTH(l.fromDate) = :month OR MONTH(l.toDate) = :month) AND l.status = 'APPROVED'")
+    public List<LeaveRequest> findApprovedLeavesByUserAndMonth(@Param(value="userId") Long var1, @Param(value="month") int var2, @Param(value="year") int var3);
+
+    public List<LeaveRequest> findByUserIdAndRequestedByRole(Long var1, String var2);
+
+    @Query(value="SELECT l FROM LeaveRequest l WHERE l.status = 'PENDING' AND l.seenByHR = false AND l.requestedByRole <> 'HR'")
+    public List<LeaveRequest> findByActiveForHRTrue();
+
+    @Query(value="SELECT l FROM LeaveRequest l WHERE l.status = 'PENDING' AND l.seenByAdmin = false AND l.requestedByRole <> 'Employee'")
+    public List<LeaveRequest> findPendingLeavesForAdminFromHR();
+
+    @Query(value="SELECT COUNT(l) > 0 FROM LeaveRequest l WHERE l.user.id = :userId AND l.status IN ('PENDING', 'APPROVED') AND ((l.fromDate <= :toDate) AND (l.toDate >= :fromDate))")
+    public boolean existsOverlappingLeave(@Param(value="userId") Long var1, @Param(value="fromDate") LocalDate var2, @Param(value="toDate") LocalDate var3);
+
+    public List<LeaveRequest> findByUserIdAndStatus(Long var1, String var2);
+
+    @Query(value="SELECT MONTH(l.fromDate), YEAR(l.fromDate), SUM(l.leaveDays) FROM LeaveRequest l WHERE l.status = 'APPROVED' AND l.leaveDays IS NOT NULL GROUP BY YEAR(l.fromDate), MONTH(l.fromDate) ORDER BY YEAR(l.fromDate), MONTH(l.fromDate)")
+    public List<Object[]> findMonthlyApprovedLeaveCounts();
+
+    public List<LeaveRequest> findByStatusAndAppliedOnBefore(String var1, LocalDateTime var2);
+
+    public void deleteByUser(Users var1);
+
+    @Modifying
+    @Transactional
+    @Query(value="UPDATE Attendance a SET a.user = null WHERE a.user.id = :userId")
+    public void detachUserFromLeaveRequests(@Param(value="userId") Long var1);
+
+    @Query(value="SELECT COALESCE(SUM(l.leaveDays), 0) FROM LeaveRequest l WHERE l.user.id = :userId AND l.leaveType = 'Sick' AND l.status = 'APPROVED' AND YEAR(l.fromDate) = YEAR(CURRENT_DATE)")
+    public int countApprovedSickLeavesThisYear(@Param(value="userId") Long var1);
+
+    @Query(value="SELECT COALESCE(SUM(l.leaveDays), 0) FROM LeaveRequest l WHERE l.user.id = :userId AND l.leavePaymentType = 'Paid' AND l.status = 'APPROVED' AND MONTH(l.fromDate) = :month AND YEAR(l.fromDate) = :year")
+    public int countApprovedPaidLeavesThisMonth(@Param(value="userId") Long var1, @Param(value="month") int var2, @Param(value="year") int var3);
+}
+
+// ===== com/sarg/CRM/Service/ApprovalRequestService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.FinalJobApplication;
+import com.sarg.CRM.Entity.HiringCandidateInterviewStatus;
+import com.sarg.CRM.Repository.FinalJobApplicationRepository;
+import com.sarg.CRM.Repository.HiringCandidateInterviewStatusRepository;
+import com.sarg.CRM.enums.RoundType;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.UrlResource;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class ApprovalRequestService {
+    @Autowired
+    private HiringCandidateInterviewStatusRepository interviewStatusRepository;
+    @Autowired
+    private FinalJobApplicationRepository finalJobApplicationRepository;
+    @Autowired
+    private JavaMailSender javaMailSender;
+    private final String uploadDir = "resumes/";
+
+    public void sendInterviewApprovalRequest(Long candidateId, String toEmail) throws MessagingException {
+        FinalJobApplication candidate = this.finalJobApplicationRepository.findById(candidateId).orElseThrow(() -> new IllegalArgumentException("\u274c Candidate not found with ID: " + candidateId));
+        List<HiringCandidateInterviewStatus> statuses = this.interviewStatusRepository.findByCandidateId(candidateId);
+        if (statuses.isEmpty()) {
+            throw new IllegalArgumentException("\u274c No interview status found for candidate ID: " + candidateId);
+        }
+        boolean assignmentDone = false;
+        boolean technicalDone = false;
+        boolean hrDone = false;
+        for (HiringCandidateInterviewStatus status : statuses) {
+            if (status.getRound() == RoundType.ASSIGNMENT && status.isSelected()) {
+                assignmentDone = true;
+            }
+            if (status.getRound() == RoundType.TECHNICAL && status.isSelected()) {
+                technicalDone = true;
+            }
+            if (status.getRound() != RoundType.HR || !status.isSelected()) continue;
+            hrDone = true;
+        }
+        if (!(assignmentDone && technicalDone && hrDone)) {
+            throw new IllegalStateException("\u274c Cannot send approval mail. All rounds (Assignment, Technical, HR) must be completed and selected.");
+        }
+        MimeMessage message = this.javaMailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, true);
+        helper.setTo(toEmail);
+        helper.setSubject("Finalized Profile for Development \u2013 Awaiting Final Decision");
+        StringBuilder roundDetails = new StringBuilder();
+        roundDetails.append("<h3>Candidate Interview Summary</h3>");
+        roundDetails.append("<p><b>Name:</b> ").append(candidate.getFullName()).append("</p>");
+        for (HiringCandidateInterviewStatus status : statuses) {
+            roundDetails.append("<p><b>").append(status.getRound().name()).append(" Round:</b> ").append(status.getRemark()).append(" (Rating: ").append(status.getRating()).append(")</p>");
+        }
+        String approvalLink = "http://localhost:8080/Sarg/api/interview/approval?candidateId=" + candidateId + "&decision=true";
+        String rejectionLink = "http://localhost:8080/Sarg/api/interview/approval?candidateId=" + candidateId + "&decision=false";
+        String body = roundDetails.toString() + "<br><br><a href='" + approvalLink + "'><button style='padding:10px;background-color:green;color:white;'>Approve</button></a>&nbsp;&nbsp;<a href='" + rejectionLink + "'><button style='padding:10px;background-color:red;color:white;'>Reject</button></a>";
+        helper.setText(body, true);
+        this.javaMailSender.send(message);
+    }
+
+    public String uploadResume(Long candidateId, MultipartFile file) throws IOException {
+        FinalJobApplication candidate = this.finalJobApplicationRepository.findById(candidateId).orElseThrow(() -> new RuntimeException("Candidate not found"));
+        File dir = new File("resumes/");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        String fileName = candidate.getFullName().replaceAll(" ", "_") + "_" + file.getOriginalFilename();
+        Path filePath = Paths.get("resumes/" + fileName, new String[0]);
+        Files.write(filePath, file.getBytes(), new OpenOption[0]);
+        candidate.setResumeFileName(filePath.toString());
+        this.finalJobApplicationRepository.save(candidate);
+        return "Resume uploaded successfully.";
+    }
+
+    public UrlResource downloadResume(Long candidateId) {
+        FinalJobApplication candidate = this.finalJobApplicationRepository.findById(candidateId).orElseThrow(() -> new RuntimeException("Candidate not found"));
+        Path path = Paths.get(candidate.getResumeFileName(), new String[0]);
+        if (!Files.exists(path, new LinkOption[0])) {
+            throw new RuntimeException("Resume file not found.");
+        }
+        try {
+            return new UrlResource(path.toUri());
+        }
+        catch (Exception e) {
+            throw new RuntimeException("Error loading file.", e);
+        }
+    }
+
+    public String getResumeFileName(Long candidateId) {
+        FinalJobApplication candidate = this.finalJobApplicationRepository.findById(candidateId).orElseThrow(() -> new RuntimeException("Candidate not found"));
+        return candidate.getResumeFileName();
+    }
+
+    public String deleteResume(Long candidateId) {
+        FinalJobApplication candidate = this.finalJobApplicationRepository.findById(candidateId).orElseThrow(() -> new RuntimeException("Candidate not found."));
+        String filePath = candidate.getResumeFileName();
+        Path path = Paths.get(filePath, new String[0]);
+        try {
+            if (!Files.exists(path, new LinkOption[0])) {
+                return "Resume file not exist";
+            }
+            Files.delete(path);
+            candidate.setResumeFileName(null);
+            this.finalJobApplicationRepository.save(candidate);
+            return "Resume deleted successfully.";
+        }
+        catch (Exception e) {
+            throw new RuntimeException("Error deleting resume", e);
+        }
+    }
+}
+
+// ===== com/sarg/CRM/Service/LeaveResetScheduler.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.UserRepo;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
+
+public class LeaveResetScheduler {
+    @Autowired
+    private UserRepo userRepo;
+
+    @Scheduled(cron="0 1 0 1 1 *")
+    public void resetLeaveCount() {
+        List allUsers = this.userRepo.findAll();
+        for (Users user : allUsers) {
+            user.setTakenleaves(0);
+            user.setBalanceleave(user.getTotallevaes());
+        }
+        this.userRepo.saveAll(allUsers);
+        System.out.println(" Leave counts reset on Jan 1 for all employees.");
+    }
+}
+
+// ===== com/sarg/CRM/Service/LeaveService.java =====
+package com.sarg.CRM.Service;
+
+import com.sarg.CRM.DTO.LeaveRequestDto;
+import com.sarg.CRM.DTO.LeaveRequestResponseDto;
+import com.sarg.CRM.Entity.LeaveRequest;
+import com.sarg.CRM.Entity.NotificationType;
+import com.sarg.CRM.Entity.Users;
+import com.sarg.CRM.Repository.LeaveRequestRepository;
+import com.sarg.CRM.Repository.UserRepo;
+import com.sarg.CRM.Repository.UserRepository;
+import com.sarg.CRM.Service.NotificationService;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.stereotype.Service;
+
+@Service
+public class LeaveService {
+    @Autowired
+    private LeaveRequestRepository leaveRequestRepository;
+    @Autowired
+    private NotificationService notificationService;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private UserRepo userRepo;
+    @Autowired
+    private JavaMailSender mailSender;
+
+    public ResponseEntity<String> applyLeave(LeaveRequestDto dto) {
+        if (dto.getUserId() == null) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Employee ID is required");
+        }
+        if (dto.getLeaveType() == null || dto.getLeaveType().trim().isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Leave type is required");
+        }
+        if (dto.getReason() == null || dto.getReason().trim().isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Leave reason is required");
+        }
+        if (dto.getFromDate() == null || dto.getToDate() == null) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Leave dates must be provided");
+        }
+        if (dto.getFromDate().isAfter(dto.getToDate())) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"From Date cannot be after To Date");
+        }
+        if (dto.getFromDate().isBefore(LocalDate.now())) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Cannot apply for leave in the past");
+        }
+        if (this.leaveRequestRepository.existsOverlappingLeave(dto.getUserId(), dto.getFromDate(), dto.getToDate())) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.CONFLICT).body((Object)"You already have a leave request for the selected date range.");
+        }
+        Optional userOpt = this.userRepo.findById(dto.getUserId());
+        if (!userOpt.isPresent()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.NOT_FOUND).body((Object)"Employee Not Found");
+        }
+        Users user = (Users)userOpt.get();
+        long days = dto.getToDate().toEpochDay() - dto.getFromDate().toEpochDay() + 1L;
+        String role = user.getRoles().stream().findFirst().map(r -> r.getName()).orElse("Unknown");
+        LeaveRequest leave = new LeaveRequest();
+        leave.setUser(user);
+        leave.setFirstname(user.getFirstname());
+        leave.setLastname(user.getLastname());
+        leave.setLeaveType(dto.getLeaveType());
+        leave.setFromDate(dto.getFromDate());
+        leave.setToDate(dto.getToDate());
+        leave.setReason(dto.getReason());
+        leave.setStatus("PENDING");
+        leave.setAppliedOn(LocalDateTime.now());
+        leave.setSeenByTL(false);
+        leave.setSeenByHR(false);
+        leave.setLeaveDays((int)days);
+        leave.setRequestedByRole(role);
+        leave.setEmail(user.getEmail());
+        this.leaveRequestRepository.save(leave);
+        if ("Employee".equalsIgnoreCase(role)) {
+            if (user.getTeamLeader() != null) {
+                this.notificationService.sendLeaveNotification(user.getTeamLeader(), leave, NotificationType.LEAVE_REQUESTED);
+            }
+        } else if ("Team Leader".equalsIgnoreCase(role) || "Project Manager".equalsIgnoreCase(role)) {
+            List<Users> hrList = this.userRepo.findAllByRoles_Name("HR");
+            for (Users hr : hrList) {
+                this.notificationService.sendLeaveNotification(hr, leave, NotificationType.LEAVE_REQUESTED);
+            }
+        }
+        return ResponseEntity.status((HttpStatusCode)HttpStatus.CREATED).body((Object)"Leave Request Submitted Successfully");
+    }
+
+    public List<LeaveRequest> getLeavesForEmployee(Long userId) {
+        return this.leaveRequestRepository.findByUserId(userId);
+    }
+
+    public List<LeaveRequest> getAllLeaveRequests() {
+        return this.leaveRequestRepository.findAll();
+    }
+
+    public String updateLeaveStatus(Long leaveId, String status) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (!leaveOpt.isPresent()) {
+            return "Leave request not found";
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        if (!leave.isSeenByTL()) {
+            return "Team Leader has not responded yet. HR cannot proceed.";
+        }
+        if (leave.getUser() == null || leave.getUser().getEmail() == null) {
+            return "Employee email is missing";
+        }
+        if (leave.isSeenByHR()) {
+            return "HR has already responded to this leave request. Action cannot be repeated.";
+        }
+        if ("REJECTED".equalsIgnoreCase(leave.getTlStatus()) && "APPROVED".equalsIgnoreCase(status)) {
+            return "Leave already rejected by Team Leader. HR cannot approve.";
+        }
+        leave.setStatus(status.toUpperCase());
+        leave.setSeenByHR(true);
+        leave.setActiveForHR(false);
+        leave.setActiveForAdmin(false);
+        if (status.equalsIgnoreCase("APPROVED")) {
+            Users user = leave.getUser();
+            long days = ChronoUnit.DAYS.between(leave.getFromDate(), leave.getToDate()) + 1L;
+            int currentTaken = user.getTakenleaves();
+            int updatedTaken = currentTaken + (int)days;
+            user.setTakenleaves(updatedTaken);
+            int remaining = Math.max(0, 24 - updatedTaken);
+            user.setBalanceleave(remaining);
+            if (updatedTaken > 24) {
+                leave.setLeavePaymentType("UNPAID");
+                int unpaid = updatedTaken - 24;
+                if ((long)unpaid > days) {
+                    unpaid = (int)days;
+                }
+                leave.setUnpaidLeaveDays(unpaid);
+            } else {
+                leave.setLeavePaymentType("PAID");
+                leave.setUnpaidLeaveDays(0);
+            }
+            this.userRepo.save(user);
+        }
+        this.leaveRequestRepository.save(leave);
+        String email = leave.getEmail();
+        if (email == null || email.trim().isEmpty()) {
+            return "Employee email is missing";
+        }
+        String subject = "Leave Request " + status.toUpperCase();
+        String notificationText = "Your leave request from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()) + " has been " + status.toUpperCase();
+        leave.setNotificationMessage(notificationText);
+        leave.setSeenByEmployee(false);
+        String message = "REJECTED".equalsIgnoreCase(status) && "REJECTED".equalsIgnoreCase(leave.getTlStatus()) ? "Hi,\n\nYour leave request from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()) + " for reason: " + leave.getReason() + " was already rejected by the Team Leader and has now been reviewed and rejected by HR as well.\n\nThanks,\nHR Department" : "Hi,\n\nYour leave request from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()) + " for reason: " + leave.getReason() + " has been " + status.toUpperCase() + ".\n\nThanks,\nHR Department";
+        this.sendEmail(email, subject, message);
+        NotificationType type = status.equalsIgnoreCase("APPROVED") ? NotificationType.LEAVE_APPROVED : NotificationType.LEAVE_REJECTED;
+        this.notificationService.sendLeaveNotification(leave.getUser(), leave, type);
+        return "Leave " + status.toUpperCase() + " by HR, notification sent, and email sent to employee.";
+    }
+
+    public void sendEmail(String toEmail, String subject, String body) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(toEmail);
+        message.setSubject(subject);
+        message.setText(body);
+        this.mailSender.send(message);
+    }
+
+    public List<LeaveRequestResponseDto> getLeavesByMonthAndYear(int month, int year) {
+        List<LeaveRequest> leaves = this.leaveRequestRepository.findByMonthAndYear(month, year);
+        return leaves.stream().map(this::mapToDto).collect(Collectors.toList());
+    }
+
+    public List<LeaveRequestResponseDto> getLeavesByYear(int year) {
+        List<LeaveRequest> leaves = this.leaveRequestRepository.findByYear(year);
+        return leaves.stream().map(this::mapToDto).collect(Collectors.toList());
+    }
+
+    public List<LeaveRequest> getApprovedLeavesByMonthAndYear(int month, int year) {
+        return this.leaveRequestRepository.findApprovedLeavesByMonthAndYear(month, year);
+    }
+
+    public List<LeaveRequest> getApprovedLeavesByYear(int year) {
+        return this.leaveRequestRepository.findApprovedLeavesByYear(year);
+    }
+
+    public List<LeaveRequestResponseDto> getLeavesByUserAndMonth(Long userId, int month, int year) {
+        List<LeaveRequest> leaves = this.leaveRequestRepository.findByUserIdAndMonthAndYear(userId, month, year);
+        return leaves.stream().map(this::mapToDto).collect(Collectors.toList());
+    }
+
+    public LeaveRequestResponseDto mapToDto(LeaveRequest leave) {
+        LeaveRequestResponseDto dto = new LeaveRequestResponseDto();
+        dto.setUserId(leave.getUser().getId());
+        dto.setLeaveId(leave.getLeaveId());
+        dto.setFirstname(leave.getFirstname());
+        dto.setLastname(leave.getLastname());
+        dto.setEmail(leave.getEmail());
+        dto.setLeaveType(leave.getLeaveType());
+        dto.setFromDate(leave.getFromDate());
+        dto.setToDate(leave.getToDate());
+        dto.setAppliedOn(leave.getAppliedOn());
+        dto.setReason(leave.getReason());
+        dto.setStatus(leave.getStatus());
+        dto.setTlStatus(leave.getTlStatus());
+        dto.setLeaveDays(leave.getLeaveDays());
+        return dto;
+    }
+
+    public ResponseEntity<String> applyLeaveByHR(LeaveRequestDto dto) {
+        Optional userOpt = this.userRepo.findById(dto.getUserId());
+        if (userOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"HR user not found.");
+        }
+        if (dto.getLeaveType() == null || dto.getLeaveType().trim().isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Leave type is required.");
+        }
+        if (dto.getFromDate() == null || dto.getToDate() == null) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Leave dates must be provided");
+        }
+        if (dto.getReason() == null || dto.getReason().trim().isEmpty()) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.BAD_REQUEST).body((Object)"Leave reason is required.");
+        }
+        Users user = (Users)userOpt.get();
+        if (this.leaveRequestRepository.existsOverlappingLeave(dto.getUserId(), dto.getFromDate(), dto.getToDate())) {
+            return ResponseEntity.status((HttpStatusCode)HttpStatus.CONFLICT).body((Object)"You already have a leave request for the selected date range.");
+        }
+        LeaveRequest leave = new LeaveRequest();
+        leave.setUser(user);
+        leave.setFirstname(user.getFirstname());
+        leave.setLastname(user.getLastname());
+        leave.setEmail(user.getEmail());
+        leave.setLeaveType(dto.getLeaveType());
+        leave.setFromDate(dto.getFromDate());
+        leave.setToDate(dto.getToDate());
+        leave.setReason(dto.getReason());
+        leave.setAppliedOn(LocalDateTime.now());
+        leave.setStatus("PENDING");
+        leave.setRequestedByRole("HR");
+        long days = ChronoUnit.DAYS.between(dto.getFromDate(), dto.getToDate()) + 1L;
+        leave.setLeaveDays((int)days);
+        this.leaveRequestRepository.save(leave);
+        List<Users> adminList = this.userRepo.findAllByRoles_Name("ADMIN");
+        for (Users admin : adminList) {
+            this.notificationService.sendLeaveNotification(admin, leave, NotificationType.LEAVE_REQUESTED);
+        }
+        return ResponseEntity.status((int)201).body((Object)"HR leave request submitted successfully and Admin notified.");
+    }
+
+    public ResponseEntity<String> updateHRLeaveStatus(Long leaveId, String status) {
+        Optional leaveOpt = this.leaveRequestRepository.findById(leaveId);
+        if (leaveOpt.isEmpty()) {
+            return ResponseEntity.status((int)404).body((Object)"Leave request not found");
+        }
+        LeaveRequest leave = (LeaveRequest)leaveOpt.get();
+        if (!"HR".equalsIgnoreCase(leave.getRequestedByRole())) {
+            return ResponseEntity.badRequest().body((Object)"This leave is not from HR.");
+        }
+        if (!"PENDING".equalsIgnoreCase(leave.getStatus()) || leave.isSeenByAdmin()) {
+            return ResponseEntity.badRequest().body((Object)"This leave has already been processed by Admin.");
+        }
+        leave.setStatus(status.toUpperCase());
+        leave.setSeenByHR(true);
+        leave.setSeenByAdmin(true);
+        leave.setActiveForAdmin(false);
+        leave.setActiveForHR(false);
+        this.leaveRequestRepository.save(leave);
+        String notificationText = "Your leave request (as HR) from " + String.valueOf(leave.getFromDate()) + " to " + String.valueOf(leave.getToDate()) + " has been " + status.toUpperCase() + " by Admin.";
+        leave.setHrNotificationMessage(notificationText);
+        if (status.equalsIgnoreCase("APPROVED")) {
+            Users user = leave.getUser();
+            long days = ChronoUnit.DAYS.between(leave.getFromDate(), leave.getToDate()) + 1L;
+            int updatedTaken = user.getTakenleaves() + (int)days;
+            user.setTakenleaves(updatedTaken);
+            user.setBalanceleave(Math.max(0, 24 - updatedTaken));
+            if (updatedTaken > 24) {
+                leave.setLeavePaymentType("UNPAID");
+                int unpaid = Math.min((int)days, updatedTaken - 24);
+                leave.setUnpaidLeaveDays(unpaid);
+            } else {
+                leave.setLeavePaymentType("PAID");
+                leave.setUnpaidLeaveDays(0);
+            }
+            this.userRepo.save(user);
+        }
+        this.leaveRequestRepository.save(leave);
+        return ResponseEntity.ok((Object)("Leave " + status.toUpperCase() + " by Admin"));
+    }
+
+    public Map<String, Object> getMonthlyLeaveCountsRaw(Long userId, int month, int year) {
+        List<LeaveRequest> leaves = this.leaveRequestRepository.findByUserIdAndMonthAndYear(userId, month, year);
+        int paid = 0;
+        int unpaid = 0;
+        for (LeaveRequest leave : leaves) {
+            if (!"APPROVED".equalsIgnoreCase(leave.getStatus())) continue;
+            if ("PAID".equalsIgnoreCase(leave.getLeavePaymentType())) {
+                paid += leave.getLeaveDays().intValue();
+                continue;
+            }
+            if (!"UNPAID".equalsIgnoreCase(leave.getLeavePaymentType())) continue;
+            unpaid += leave.getLeaveDays().intValue();
+        }
+        HashMap<String, Object> response = new HashMap<String, Object>();
+        response.put("userId", userId);
+        response.put("paidLeaves", paid);
+        response.put("unpaidLeaves", unpaid);
+        return response;
+    }
+}
+
+// ===== com/sarg/CRM/Utility/LeavePdfExporter.java =====
+package com.sarg.CRM.Utility;
+
+import com.lowagie.text.Chunk;
+import com.lowagie.text.Document;
+import com.lowagie.text.DocumentException;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.PdfContentByte;
+import com.lowagie.text.pdf.PdfGState;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfPageEvent;
+import com.lowagie.text.pdf.PdfPageEventHelper;
+import com.lowagie.text.pdf.PdfWriter;
+import com.sarg.CRM.Entity.LeaveRequest;
+import java.awt.Color;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.List;
+
+public class LeavePdfExporter {
+    private void addTableHeader(PdfPTable table, String[] headers) {
+        for (String header : headers) {
+            PdfPCell cell = new PdfPCell(new Phrase(header));
+            cell.setBackgroundColor(Color.LIGHT_GRAY);
+            cell.setHorizontalAlignment(1);
+            table.addCell(cell);
+        }
+    }
+
+    private void addTableData(PdfPTable table, List<LeaveRequest> leaveList) {
+        for (LeaveRequest leave : leaveList) {
+            table.addCell(String.valueOf(leave.getUser().getId()));
+            table.addCell(leave.getFirstname() + " " + leave.getLastname());
+            table.addCell(leave.getLeaveType());
+            table.addCell(leave.getFromDate().toString());
+            table.addCell(leave.getToDate().toString());
+            table.addCell(leave.getStatus());
+            table.addCell(leave.getAppliedOn().toString());
+            table.addCell(leave.getReason());
+            table.addCell(String.valueOf(leave.getLeaveDays()));
+        }
+    }
+
+    private void createDocument(String titleText, String[] headers, List<LeaveRequest> leaveList, OutputStream out) throws DocumentException {
+        Document document = new Document(PageSize.A4);
+        PdfWriter writer = PdfWriter.getInstance((Document)document, (OutputStream)out);
+        Image watermark = null;
+        try (InputStream watermarkStream = LeavePdfExporter.class.getResourceAsStream("/static/Images/watermark.png");){
+            if (watermarkStream != null) {
+                byte[] watermarkBytes = watermarkStream.readAllBytes();
+                watermark = Image.getInstance((byte[])watermarkBytes);
+                writer.setPageEvent((PdfPageEvent)new WatermarkEvent(watermark));
+            }
+        }
+        catch (Exception e) {
+            System.out.println("Watermark image not found: " + e.getMessage());
+        }
+        document.open();
+        try (InputStream logoStream = LeavePdfExporter.class.getResourceAsStream("/static/Images/logo.png");){
+            if (logoStream != null) {
+                byte[] logoBytes = logoStream.readAllBytes();
+                Image logo = Image.getInstance((byte[])logoBytes);
+                logo.scaleToFit(60.0f, 60.0f);
+                logo.setAlignment(0);
+                logo.setAbsolutePosition(40.0f, 770.0f);
+                document.add((Element)logo);
+            }
+        }
+        catch (Exception e) {
+            System.out.println("Top logo not found: " + e.getMessage());
+        }
+        document.add((Element)Chunk.NEWLINE);
+        document.add((Element)Chunk.NEWLINE);
+        Font titleFont = FontFactory.getFont((String)"Helvetica-Bold", (float)14.0f);
+        Paragraph title = new Paragraph(titleText, titleFont);
+        title.setAlignment(1);
+        document.add((Element)title);
+        document.add((Element)Chunk.NEWLINE);
+        PdfPTable table = new PdfPTable(headers.length);
+        table.setWidthPercentage(100.0f);
+        table.setWidths(new float[]{1.5f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 1.5f});
+        this.addTableHeader(table, headers);
+        this.addTableData(table, leaveList);
+        document.add((Element)table);
+        document.close();
+    }
+
+    public void exportAllLeaves(List<LeaveRequest> leaveList, OutputStream out) throws DocumentException {
+        String[] headers = new String[]{"User ID", "Employee Name", "Leave Type", "From Date", "To Date", "Status", "Applied On", "Reason", "Days"};
+        this.createDocument("All Leave Requests Report", headers, leaveList, out);
+    }
+
+    public void exportAllApproved(List<LeaveRequest> leaveList, OutputStream out) throws DocumentException {
+        String[] headers = new String[]{"User ID", "Name", "Leave Type", "From Date", "To Date", "Status", "Applied On", "Reason", "Days"};
+        this.createDocument("All Approved Leave Report", headers, leaveList, out);
+    }
+
+    public void exportByMonth(List<LeaveRequest> leaveList, int month, int year, OutputStream out) throws DocumentException {
+        List<LeaveRequest> filtered = leaveList.stream().filter(l -> l.getStatus().equalsIgnoreCase("approved")).filter(l -> l.getFromDate().getMonthValue() == month && l.getFromDate().getYear() == year).toList();
+        String[] headers = new String[]{"User ID", "Name", "Leave Type", "From Date", "To Date", "Status", "Applied On", "Reason", "Days"};
+        this.createDocument("Approved Leave Report for Month: " + month + " / " + year, headers, filtered, out);
+    }
+
+    public void exportByYear(List<LeaveRequest> leaveList, int year, OutputStream out) throws DocumentException {
+        List<LeaveRequest> filtered = leaveList.stream().filter(l -> l.getStatus().equalsIgnoreCase("approved")).filter(l -> l.getFromDate().getYear() == year).toList();
+        String[] headers = new String[]{"User ID", "Name", "Leave Type", "From Date", "To Date", "Status", "Applied On", "Reason", "Days"};
+        this.createDocument("Approved Leave Report for Year: " + year, headers, filtered, out);
+    }
+
+    public void exportByEmployee(List<LeaveRequest> leaveList, Long userId, OutputStream out) throws DocumentException {
+        List<LeaveRequest> filtered = leaveList.stream().filter(l -> l.getStatus().equalsIgnoreCase("approved")).filter(l -> l.getUser().getId().equals(userId)).toList();
+        String[] headers = new String[]{"User ID", "Employee Name", "Leave Type", "From Date", "To Date", "Status", "Applied On", "Reason", "Days"};
+        this.createDocument("Approved Leave Report for Employee ID: " + userId, headers, filtered, out);
+    }
+
+    public void exportByEmployeeAndMonth(List<LeaveRequest> leaveList, Long userId, int month, int year, OutputStream out) throws DocumentException {
+        List<LeaveRequest> filtered = leaveList.stream().filter(l -> l.getStatus().equalsIgnoreCase("approved")).filter(l -> l.getUser().getId().equals(userId)).filter(l -> l.getFromDate().getMonthValue() == month && l.getFromDate().getYear() == year).toList();
+        String[] headers = new String[]{"User ID", "Employee Name", "Leave Type", "From Date", "To Date", "Status", "Applied On", "Reason", "Days"};
+        this.createDocument("Employee Leave Report for Month: " + month + " / " + year + " (ID: " + userId + ")", headers, filtered, out);
+    }
+
+    public void exportByEmployeeAndYear(List<LeaveRequest> leaveList, Long userId, int year, OutputStream out) throws DocumentException {
+        List<LeaveRequest> filtered = leaveList.stream().filter(l -> l.getStatus().equalsIgnoreCase("approved")).filter(l -> l.getUser().getId().equals(userId)).filter(l -> l.getFromDate().getYear() == year).toList();
+        String[] headers = new String[]{"User ID", "Employee Name", "Leave Type", "From Date", "To Date", "Status", "Applied On", "Reason", "Days"};
+        this.createDocument("Employee Leave Report for Year: " + year + " (ID: " + userId + ")", headers, filtered, out);
+    }
+
+    private static class WatermarkEvent
+    extends PdfPageEventHelper {
+        private final Image watermarkImage;
+
+        public WatermarkEvent(Image watermarkImage) {
+            this.watermarkImage = watermarkImage;
+        }
+
+        public void onEndPage(PdfWriter writer, Document document) {
+            if (this.watermarkImage != null) {
+                PdfContentByte canvas = writer.getDirectContentUnder();
+                try {
+                    Image img = Image.getInstance((Image)this.watermarkImage);
+                    img.scaleToFit(250.0f, 250.0f);
+                    img.setAbsolutePosition((document.getPageSize().getWidth() - img.getScaledWidth()) / 2.0f, (document.getPageSize().getHeight() - img.getScaledHeight()) / 2.0f);
+                    PdfGState gState = new PdfGState();
+                    gState.setFillOpacity(0.2f);
+                    canvas.setGState(gState);
+                    canvas.addImage(img);
+                }
+                catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+        }
+    }
+}

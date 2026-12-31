@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    access-token-minutes: ${JWT_ACCESS_TOKEN_MINUTES}
+  setup-token: ${SETUP_TOKEN}
+  cors-origins: ${CORS_ORIGINS}
+  upload-dir: ${UPLOAD_DIR}
+  auth:
+    refresh-token-days: ${REFRESH_TOKEN_DAYS}
+    refresh-cookie-secure: ${REFRESH_COOKIE_SECURE}

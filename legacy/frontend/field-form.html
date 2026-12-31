@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>SARG - Work enquiry form</title>
+<style>body{margin:0;font:16px system-ui;background:#eef2ff;color:#0f172a}main{max-width:520px;margin:24px auto;background:#fff;padding:20px;border-radius:16px}h1{font-size:22px;color:#3730a3}
+form{display:grid;gap:12px}input,select,textarea,button{font:inherit;padding:11px;border-radius:10px;border:1px solid #cbd5e1;box-sizing:border-box;width:100%}button{background:#4338ca;color:#fff;border:0;font-weight:700}[hidden]{display:none!important}details{border:1px solid #c7d2fe;border-radius:12px;padding:12px}summary{font-weight:700;color:#3730a3;cursor:pointer}details fieldset{margin-top:10px;border:0;padding:0}fieldset{display:grid;gap:10px;border:1px solid #c7d2fe;border-radius:12px;padding:12px;min-width:0}legend{font-weight:700;color:#3730a3}label{display:grid;gap:4px;font-size:14px}</style></head>
+<body><main><h1 id="h">SARG Softech - Work enquiry</h1><p id="note" role="status">Checking link…</p>
+<form id="f" hidden></form></main>
+<template id="work"><select name="workType" aria-label="Type of work"><option>Website</option><option>Software</option><option>Mobile app</option><option>Other</option></select><input name="company" placeholder="Company name" maxlength="250"><input name="customerName" placeholder="Contact person" required maxlength="250"><input name="phone" placeholder="Phone" maxlength="30"><input name="place" placeholder="Address / place" maxlength="250"><input name="purpose" placeholder="Purpose" maxlength="250"><input name="budget" placeholder="Budget" maxlength="100"><input name="timeline" placeholder="Needed by (time)" maxlength="100"><textarea name="details" rows="3" placeholder="Requirement / other details" maxlength="2000"></textarea></template>
+<script src="/gp-fields.js?v=4"></script>
+<script>
+var url = '/Sarg/api/user/field-link/' + encodeURIComponent(location.hash.slice(1)), f = document.getElementById('f'), note = document.getElementById('note');
+function done(t) { f.hidden = true; note.textContent = t; }
+fetch(url).then(function (r) {
+  if (r.ok) return r.json().then(function (j) {
+    var gp = j.category === 'GP';
+    if (gp) document.getElementById('h').textContent = 'SARG Softech - Gram Panchayat data';
+    f.innerHTML = (gp ? window.sargGpForm() : document.getElementById('work').innerHTML + window.sargWebFields()) + '<button>Submit</button>';
+    if (j.category === 'OTHER') f.elements.workType.value = 'Other';
+    f.hidden = false; note.textContent = gp ? 'Open only the section you need and submit. No field is compulsory.' : '';
+  });
+  else done(r.status === 410 ? 'This link has expired or was already used. Ask for a new one.' : 'Something went wrong. Please try again later.');
+}).catch(function () { done('No connection. Please reload the page.'); });
+f.addEventListener('submit', function (e) {
+  e.preventDefault();
+  var data = {}, b = f.querySelector('button');
+  new FormData(f).forEach(function (v, k) { data[k] = v; });
+  b.disabled = true;
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(function (r) {
+    if (r.ok) done('Thank you. Your data has been submitted.');
+    else if (r.status === 410) done('This link has already been used.');
+    else if (r.status === 400) return r.json().then(function (j) { b.disabled = false; alert(j.message); });
+    else throw 0;
+  }).catch(function () { b.disabled = false; note.textContent = 'Could not submit. Please try again.'; });
+});
+</script></body></html>
