@@ -1,4 +1,4 @@
-import { CalendarDays, CheckCircle2, Clock, Users, UsersRound } from 'lucide-react';
+import { Building2, CalendarDays, CheckCircle2, Clock, Home, Users, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useState, type ComponentType } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
@@ -33,7 +33,7 @@ function StatCard({ label, value, caption, icon: Icon, accent, href }: {
       </div>
     </>;
   return href
-    ? <Link to={href} className={`stat-card stat-${accent}`}>{content}</Link>
+    ? <Link to={href} className="stat-link" aria-label={`${label} — open details`}><div className={`stat-card stat-${accent}`}>{content}</div></Link>
     : <div className={`stat-card stat-${accent}`}>{content}</div>;
 }
 
@@ -131,7 +131,10 @@ export function DashboardPage() {
             : <div className="attendance-work-mode" role="radiogroup" aria-label="Work mode">
               <span>Work mode</span>
               <div className="work-mode-options">
-                {(['WFO', 'WFH'] as const).map((mode) => (
+                {([
+                  { mode: 'WFO' as const, label: 'Office', icon: Building2 },
+                  { mode: 'WFH' as const, label: 'Home', icon: Home },
+                ]).map(({ mode, label, icon: Icon }) => (
                   <button
                     type="button"
                     key={mode}
@@ -141,7 +144,7 @@ export function DashboardPage() {
                     onClick={() => setWorkMode(mode)}
                     disabled={actionPending}
                   >
-                    {mode === 'WFO' ? 'WFO · Office' : 'WFH · Home'}
+                    <Icon size={15} /> {mode} · {label}
                   </button>
                 ))}
               </div>
@@ -174,6 +177,10 @@ export function DashboardPage() {
         <StatCard label="Present today" value={workforce.present} caption="Checked in" icon={CheckCircle2} accent="green" />
         <StatCard label="Absent today" value={workforce.absent} caption="Not checked in; leave is noted below" icon={Users} accent="orange" />
         <StatCard label="Leave approvals" value={workforce.pendingApprovals} caption="Pending requests you can decide" icon={Clock} accent="pink" href="/leave?approvals=pending" />
+      </div>}
+
+      {canSeeTeam && <div className="stat-grid stat-grid-secondary">
+        <StatCard label="On project today" value={workforce.onProject} caption="Assigned to projects today" icon={CalendarDays} accent="blue" />
       </div>}
 
       <div className="dashboard-grid">

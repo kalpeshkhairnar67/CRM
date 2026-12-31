@@ -190,7 +190,10 @@ export function MessagesPage() {
         </aside>
         <section className="message-thread panel">
           <h2>{selected?.kind === 'GENERAL' ? selected.name : selected?.otherUserName ?? 'Select a conversation'}</h2>
-          <div className="message-history" aria-live="polite" ref={historyRef}>
+          {selected
+            ? <>
+              <div className="message-history" aria-live="polite" ref={historyRef}>
+                {messages.length === 0 && <p className="muted">No messages yet. Say hello to start the conversation.</p>}
             {messages.map((message, index) => {
               const previous = messages[index - 1];
               const day = new Intl.DateTimeFormat('en-IN', {
@@ -221,8 +224,8 @@ export function MessagesPage() {
                 </div>
               );
             })}
-          </div>
-          <form className="message-compose" onSubmit={(event) => void send(event)}>
+              </div>
+              <form className="message-compose" onSubmit={(event) => void send(event)}>
             <div className="emoji-picker">
               <button type="button" className="emoji-toggle" aria-label="Choose an emoji"
                 aria-expanded={emojiOpen} onClick={() => setEmojiOpen((value) => !value)}>☺</button>
@@ -241,6 +244,8 @@ export function MessagesPage() {
             <button type="submit" className="button button-primary" disabled={!selectedId || (!body.trim() && !attachment)}><Send size={15} /> Send</button>
           </form>
           {attachment && <small className="muted">Attached: {attachment.name}</small>}
+            </>
+          : <p className="muted">Pick a conversation on the left, or search for a colleague to start chatting.</p>}
         </section>
       </section>
     </div>

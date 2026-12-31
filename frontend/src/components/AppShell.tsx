@@ -71,6 +71,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [token]);
 
   useEffect(() => {
+    document.body.style.overflow = mobileOpen ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [mobileOpen]);
+
+  useEffect(() => {
     void refreshUnread();
     if (!token) return;
     const client = new Client({
@@ -143,7 +148,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
-      <Sidebar role={user?.role ?? 'EMPLOYEE'} collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} onClose={() => setMobileOpen(false)} />
+      <Sidebar role={user?.role ?? 'EMPLOYEE'} collapsed={collapsed} mobileOpen={mobileOpen} onToggle={() => setCollapsed((value) => !value)} onClose={() => setMobileOpen(false)} />
       {mobileOpen && <button type="button" className="sidebar-scrim" onClick={() => setMobileOpen(false)} aria-label="Close menu" />}
       <main className="main-column">
         <header className="topbar">
@@ -169,7 +174,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <div className="page-content">{children}</div>
-        <Link
+        {location.pathname !== '/messages' && <Link
           to="/messages"
           className={`floating-message${dragging.current ? ' floating-message-dragging' : ''}`}
           style={{ right: floatingPosition?.right ?? 26, bottom: floatingPosition?.bottom ?? 24 }}
@@ -186,7 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           aria-label="Open Messages; long press and drag to move"
         >
           <MessageSquare size={16} /> Messages{unread.messages > 0 && <b>{unread.messages > 99 ? '99+' : unread.messages}</b>}
-        </Link>
+        </Link>}
       </main>
     </div>
   );

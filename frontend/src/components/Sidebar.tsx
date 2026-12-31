@@ -36,13 +36,14 @@ const navigation: NavigationItem[] = [
 interface SidebarProps {
   role: Role;
   collapsed: boolean;
+  mobileOpen: boolean;
   onToggle: () => void;
   onClose: () => void;
 }
 
-export function Sidebar({ role, collapsed, onToggle, onClose }: SidebarProps) {
+export function Sidebar({ role, collapsed, mobileOpen, onToggle, onClose }: SidebarProps) {
   return (
-    <div className={`sidebar-layer${collapsed ? ' sidebar-collapsed' : ''}`}>
+    <div className={`sidebar-layer${collapsed ? ' sidebar-collapsed' : ''}${mobileOpen ? ' sidebar-mobile-open' : ''}`}>
       <aside className="sidebar">
         <div className="sidebar-topline" />
         <div className="sidebar-brand">
