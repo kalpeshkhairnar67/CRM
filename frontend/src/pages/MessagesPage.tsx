@@ -46,6 +46,7 @@ export function MessagesPage() {
   const loadMessages = useCallback(async (conversationId: string) => {
     if (!token || !conversationId) return;
     const result = await api.conversationMessages(token, conversationId);
+    if (selectedIdRef.current !== conversationId) return;
     setMessages(result);
     const unread = result.filter((message) => message.senderId !== user?.id && !message.readAt);
     await Promise.all(unread.map((message) => api.markMessageRead(token, message.id)));

@@ -35,6 +35,7 @@ export function UsersPage() {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [edits, setEdits] = useState<Record<string, UserUpdatePayload>>({});
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [form, setForm] = useState<UserCreatePayload>(initialForm);
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -48,7 +49,7 @@ export function UsersPage() {
     setLoading(true);
     setError('');
     try {
-      const records = await api.users(token, search);
+      const records = await api.users(token, appliedSearch);
       setUsers(records);
       setEdits(Object.fromEntries(records.map((record) => [record.id, editableUser(record)])));
     } catch (cause) {
@@ -56,11 +57,16 @@ export function UsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, token]);
+  }, [appliedSearch, token]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedSearch(search), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const updateForm = <Key extends keyof UserCreatePayload>(key: Key, value: UserCreatePayload[Key]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -157,7 +163,7 @@ export function UsersPage() {
           <div><h2>Directory</h2><p>{users.length} user{users.length === 1 ? '' : 's'} in this result</p></div>
           <label className="search-label">Search<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, ID, username, email" /></label>
         </div>
-        {loading ? <StatusState loading /> : error && users.length === 0 ? (
+        {loading && users.length === 0 ? <StatusState loading /> : error && users.length === 0 ? (
           <StatusState message={error} onRetry={() => void load()} />
         ) : users.length === 0 ? (
           <p className="muted">No users match this search.</p>

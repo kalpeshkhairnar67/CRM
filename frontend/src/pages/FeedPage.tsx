@@ -12,6 +12,8 @@ export function FeedPage() {
   const { token, user } = useAuth();
   const [items, setItems] = useState<FeedRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [publishing, setPublishing] = useState(false);
+  const [removingId, setRemovingId] = useState('');
   const [error, setError] = useState('');
   const canManage = user ? FEED_MANAGERS.includes(user.role) : false;
 
@@ -43,9 +45,11 @@ export function FeedPage() {
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token) return;
+    if (!token || publishing) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    setPublishing(true);
+    setError('');
     try {
       await api.createFeed(token, {
         title: String(form.get('title')),
@@ -57,16 +61,23 @@ export function FeedPage() {
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Feed update could not be created');
+    } finally {
+      setPublishing(false);
     }
   }
 
   async function remove(id: string) {
-    if (!token) return;
+    if (!token || removingId) return;
+    if (!window.confirm('Delete this feed update? This cannot be undone.')) return;
+    setRemovingId(id);
+    setError('');
     try {
       await api.deleteFeed(token, id);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Feed update could not be removed');
+    } finally {
+      setRemovingId('');
     }
   }
 
@@ -82,7 +93,7 @@ export function FeedPage() {
         <label>Date and time<input name="startsAt" type="datetime-local" required /></label>
         <label>Place<input name="place" required maxLength={180} /></label>
         <label>Description<textarea name="description" required maxLength={2000} rows={3} /></label>
-        <button type="submit" className="button button-primary">Publish update</button>
+        <button type="submit" className="button button-primary" disabled={publishing}>{publishing ? 'Publishing…' : 'Publish update'}</button>
       </form>}
       <section className="panel feed-page-list">
         {items.length === 0 && <p className="muted">No feed updates yet.</p>}
@@ -93,7 +104,7 @@ export function FeedPage() {
               <span>{new Date(item.startsAt).toLocaleString()} · {item.place} · by {item.authorName}</span>
               <p>{item.description}</p>
             </div>
-            {canManage && <button type="button" className="icon-button" aria-label={`Delete ${item.title}`} onClick={() => void remove(item.id)}><Trash2 size={15} /></button>}
+            {canManage && <button type="button" className="icon-button" aria-label={`Delete ${item.title}`} disabled={removingId === item.id} onClick={() => void remove(item.id)}><Trash2 size={15} /></button>}
           </article>
         ))}
       </section>

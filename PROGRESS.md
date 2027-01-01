@@ -120,3 +120,15 @@
 ### Known remaining gaps
 
 - Backend items from the request (absent calculation, rate limiting behind Nginx, cookie settings, chat pagination, Docker configs) were not changed in this batch; the earlier documented issues in Batch 5 (18 test-setup failures on the shared test schema) still stand.
+
+## UI fix batch 2 — race conditions, search behavior, feed safety
+
+### Implemented (frontend only; backend untouched)
+
+- **Users search:** the directory now waits ~300ms after typing stops before reloading, and refreshing the list while searching no longer blanks the panel (the loading state only replaces an empty list). Previously every keystroke fired a full reload with a full-page spinner.
+- **Chat race condition:** when switching conversations quickly, a slow response for the old conversation could overwrite the newly opened one; message loads now discard results that arrive after the selection changed.
+- **Feed publishing:** the publish button shows its own "Publishing…" state and cannot double-submit; deleting a feed update asks for confirmation and disables its button while working.
+
+### Verified
+
+- `npm run typecheck` passed, `npm run lint` passed (only the pre-existing AuthContext Fast Refresh warning), `npm run build` passed.
