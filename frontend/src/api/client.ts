@@ -109,8 +109,8 @@ export const api = {
     request<EmployeeProfile>(`/profiles/${encodeURIComponent(userId)}`, token, { method: 'PUT', body: JSON.stringify(payload) }),
   employeeProfileFiles: (token: string, userId: string) =>
     request<HrFile[]>(`/profiles/${encodeURIComponent(userId)}/files`, token),
-  uploadEmployeeProfileFile: (token: string, userId: string, file: File) =>
-    uploadHrFile(`/profiles/${encodeURIComponent(userId)}/files`, token, file),
+  uploadEmployeeProfileFile: (token: string, userId: string, file: File, onProgress?: (percent: number) => void) =>
+    uploadHrFile(`/profiles/${encodeURIComponent(userId)}/files`, token, file, onProgress),
   employeeProfileFile: (token: string, fileId: string) =>
     download(`/profiles/files/${encodeURIComponent(fileId)}`, token),
   resetUserPassword: (token: string, userId: string) =>
@@ -246,16 +246,16 @@ export const api = {
   }) => request<DailyReport>('/daily-reports', token, { method: 'POST', body: JSON.stringify(payload) }),
   projectFiles: (token: string, projectId: string) =>
     request<ProjectFile[]>(`/projects/${encodeURIComponent(projectId)}/files`, token),
-  uploadProjectFile: (token: string, projectId: string, file: File) =>
-    uploadFile(`/projects/${encodeURIComponent(projectId)}/files`, token, file),
+  uploadProjectFile: (token: string, projectId: string, file: File, onProgress?: (percent: number) => void) =>
+    uploadFile(`/projects/${encodeURIComponent(projectId)}/files`, token, file, onProgress),
   taskFiles: (token: string, taskId: string) =>
     request<ProjectFile[]>(`/tasks/${encodeURIComponent(taskId)}/files`, token),
-  uploadTaskFile: (token: string, taskId: string, file: File) =>
-    uploadFile(`/tasks/${encodeURIComponent(taskId)}/files`, token, file),
+  uploadTaskFile: (token: string, taskId: string, file: File, onProgress?: (percent: number) => void) =>
+    uploadFile(`/tasks/${encodeURIComponent(taskId)}/files`, token, file, onProgress),
   reportFiles: (token: string, reportId: string) =>
     request<ProjectFile[]>(`/daily-reports/${encodeURIComponent(reportId)}/files`, token),
-  uploadReportFile: (token: string, reportId: string, file: File) =>
-    uploadFile(`/daily-reports/${encodeURIComponent(reportId)}/files`, token, file),
+  uploadReportFile: (token: string, reportId: string, file: File, onProgress?: (percent: number) => void) =>
+    uploadFile(`/daily-reports/${encodeURIComponent(reportId)}/files`, token, file, onProgress),
   projectFile: (token: string, fileId: string) =>
     download(`/files/${encodeURIComponent(fileId)}`, token),
   complaints: (token: string) => request<ComplaintRecord[]>('/complaints', token),
@@ -336,16 +336,60 @@ export const api = {
   },
 };
 
-function uploadFile(path: string, token: string, file: File): Promise<ProjectFile> {
-  const form = new FormData();
-  form.append('file', file);
-  return request<ProjectFile>(path, token, { method: 'POST', body: form });
+function requestUpload<T>(path: string, token: string, form: FormData, onProgress?: (percent: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${apiBaseUrl}${path}`);
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.timeout = REQUEST_TIMEOUT_MS * 4;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve((xhr.status === 204 ? undefined : JSON.parse(xhr.responseText)) as T);
+        } catch {
+          reject(new Error('Unexpected server response'));
+        }
+        return;
+      }
+      let message = `Request failed with status ${xhr.status}`;
+      try {
+        const payload = JSON.parse(xhr.responseText) as { message?: string; error?: string };
+        message = payload.message ?? payload.error ?? message;
+      } catch {
+        // Keep the HTTP status message for non-JSON responses.
+      }
+      const error = new Error(message) as ApiError;
+      error.status = xhr.status;
+      reject(error);
+    };
+    xhr.onerror = () => {
+      const error = new Error('Cannot connect to server') as ApiError;
+      error.status = 0;
+      reject(error);
+    };
+    xhr.ontimeout = () => {
+      const error = new Error('The server took too long to respond') as ApiError;
+      error.status = 0;
+      reject(error);
+    };
+    xhr.send(form);
+  });
 }
 
-function uploadHrFile(path: string, token: string, file: File): Promise<HrFile> {
+function uploadFile(path: string, token: string, file: File, onProgress?: (percent: number) => void): Promise<ProjectFile> {
   const form = new FormData();
   form.append('file', file);
-  return request<HrFile>(path, token, { method: 'POST', body: form });
+  return requestUpload<ProjectFile>(path, token, form, onProgress);
+}
+
+function uploadHrFile(path: string, token: string, file: File, onProgress?: (percent: number) => void): Promise<HrFile> {
+  const form = new FormData();
+  form.append('file', file);
+  return requestUpload<HrFile>(path, token, form, onProgress);
 }
 
 async function download(path: string, token: string, accept = 'application/octet-stream'): Promise<Blob> {

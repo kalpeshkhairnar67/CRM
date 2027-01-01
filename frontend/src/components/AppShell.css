@@ -189,6 +189,32 @@ input[type="datetime-local"] {
   color: rgba(255, 255, 255, .92);
 }
 
+.chat-message-failed {
+  opacity: .82;
+  outline: 1px solid rgba(180, 40, 40, .45);
+}
+
+.chat-message-failed > small {
+  color: #b42828 !important;
+}
+
+.retry-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.retry-link:hover {
+  opacity: .8;
+}
+
 .chat-message p {
   color: inherit;
 }

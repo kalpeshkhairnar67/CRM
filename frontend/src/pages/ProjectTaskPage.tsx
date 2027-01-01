@@ -19,6 +19,7 @@ export function ProjectTaskPage() {
   const [selectedReportId, setSelectedReportId] = useState('');
   const [reportFiles, setReportFiles] = useState<ProjectFile[]>([]);
   const [comment, setComment] = useState('');
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -213,19 +214,23 @@ export function ProjectTaskPage() {
 
   async function attachFile(target: 'project' | 'task' | 'report', id: string, file?: File) {
     if (!token || !file) return;
+    setUploadPercent(0);
     try {
+      const onProgress = (percent: number) => setUploadPercent(percent);
       if (target === 'project') {
-        await api.uploadProjectFile(token, id, file);
+        await api.uploadProjectFile(token, id, file, onProgress);
         setProjectFiles(await api.projectFiles(token, id));
       } else if (target === 'task') {
-        await api.uploadTaskFile(token, id, file);
+        await api.uploadTaskFile(token, id, file, onProgress);
         setTaskFiles(await api.taskFiles(token, id));
       } else {
-        await api.uploadReportFile(token, id, file);
+        await api.uploadReportFile(token, id, file, onProgress);
         setReportFiles(await api.reportFiles(token, id));
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Attachment could not be uploaded');
+    } finally {
+      setUploadPercent(null);
     }
   }
 
@@ -259,6 +264,7 @@ export function ProjectTaskPage() {
         </label>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {uploadPercent !== null && <p className="muted" role="status">Uploading file… {uploadPercent}%</p>}
 
       {canCreateProject && <form className="panel project-form" onSubmit={(event) => void createProject(event)}>
         <h2><FolderKanban size={17} /> Create a project</h2>
