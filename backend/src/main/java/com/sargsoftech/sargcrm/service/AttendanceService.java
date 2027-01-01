@@ -475,6 +475,10 @@ public class AttendanceService {
         return anySession ? "Late" : "Absent";
     }
 
+    public boolean isWorkingDay(LocalDate date) {
+        return calendar.isWorkingDay(date);
+    }
+
     private long countedDuration(AttendanceSession session, Instant now, AttendancePolicy policy) {
         if (isAwaitingReview(session, now, policy)) {
             return 0;

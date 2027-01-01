@@ -53,10 +53,16 @@ public class DashboardService {
                 || principal.role().equals(UserRole.HR.name());
         List<AttendanceTeamMemberResponse> team = canSeeTeam ? attendance.team(today) : List.of();
         long present = team.stream().filter(member -> member.status().equals("Present")).count();
-        long absent = team.size() - present;
+        long onLeave = team.stream().filter(member -> member.status().equals("On leave")).count();
+        boolean workingDay = attendance.isWorkingDay(today);
+        boolean beforeCutoff = !workingDay || now.atZone(zone).toLocalTime().isBefore(policies.getPolicy().getWorkEnd());
+        long absent = workingDay && !beforeCutoff
+                ? Math.max(0, team.size() - present - onLeave)
+                : 0;
+        long onProject = team.stream().filter(member -> member.workMode() != null).count();
         long pendingApprovals = canSeeTeam ? leaveService.pendingApprovalCount(principal) : 0;
         WorkforceSummaryResponse workforce = new WorkforceSummaryResponse(
-                team.size(), present, absent, 0, pendingApprovals);
+                team.size(), present, absent, onProject, pendingApprovals);
         List<FeedItemResponse> feed = communication.feed().stream()
                 .map(item -> new FeedItemResponse(
                         item.id(),

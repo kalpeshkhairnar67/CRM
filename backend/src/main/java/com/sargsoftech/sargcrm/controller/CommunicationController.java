@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -60,9 +61,11 @@ public class CommunicationController {
     @GetMapping("/messages/conversations/{conversationId}")
     public List<CommunicationResponses.Message> messages(
             @PathVariable String conversationId,
+            @RequestParam(required = false) String before,
+            @RequestParam(required = false) Integer limit,
             @AuthenticationPrincipal UserPrincipal actor
     ) {
-        return communication.messages(conversationId, actor);
+        return communication.messages(conversationId, actor, before, limit);
     }
 
     @PostMapping("/messages/conversations/{conversationId}")

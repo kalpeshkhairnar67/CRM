@@ -163,8 +163,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ recipientId }),
     }),
-  conversationMessages: (token: string, conversationId: string) =>
-    request<ChatMessage[]>(`/messages/conversations/${encodeURIComponent(conversationId)}`, token),
+  conversationMessages: (token: string, conversationId: string, before?: string, limit?: number) =>
+    request<ChatMessage[]>(`/messages/conversations/${encodeURIComponent(conversationId)}`
+      + `?${before ? `before=${encodeURIComponent(before)}&` : ''}${limit ? `limit=${limit}` : ''}`, token),
   sendMessage: (token: string, conversationId: string, body: string, attachment?: File) => {
     const form = new FormData();
     form.append('body', body);

@@ -113,14 +113,29 @@ public class CommunicationService {
     }
 
     @Transactional
-    public List<CommunicationResponses.Message> messages(String conversationId, UserPrincipal actor) {
+    public List<CommunicationResponses.Message> messages(
+            String conversationId,
+            UserPrincipal actor,
+            String beforeMessageId,
+            Integer limit
+    ) {
         requireMember(conversationId, actor.id());
         jdbc.update("""
                 UPDATE message_receipts r JOIN messages m ON m.id = r.message_id
                 SET r.delivered_at = COALESCE(r.delivered_at, CURRENT_TIMESTAMP(6))
                 WHERE r.user_id = ? AND m.conversation_id = ?
                 """, actor.id(), conversationId);
-        return jdbc.query("""
+        int pageSize = limit == null || limit <= 0 ? 50 : Math.min(limit, 200);
+        String beforeSentAt = null;
+        if (beforeMessageId != null && !beforeMessageId.isBlank()) {
+            beforeSentAt = jdbc.query("""
+                    SELECT sent_at FROM messages WHERE id = ? AND conversation_id = ?
+                    """, rs -> rs.next() ? rs.getString(1) : null, beforeMessageId, conversationId);
+            if (beforeSentAt == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown message used as the pagination cursor");
+            }
+        }
+        List<CommunicationResponses.Message> page = jdbc.query("""
                 SELECT m.id, m.conversation_id, m.sender_id, u.display_name, u.role AS sender_role,
                        m.body, m.sent_at,
                        r.delivered_at, r.read_at, a.id AS attachment_id,
@@ -130,14 +145,18 @@ public class CommunicationService {
                 LEFT JOIN message_receipts r ON r.message_id = m.id AND r.user_id = ?
                 LEFT JOIN message_attachments a ON a.message_id = m.id
                 WHERE m.conversation_id = ?
-                ORDER BY m.sent_at
+                  AND (? IS NULL OR m.sent_at < ?)
+                ORDER BY m.sent_at DESC
+                LIMIT ?
                 """, (rs, row) -> new CommunicationResponses.Message(
                 rs.getString("id"), rs.getString("conversation_id"), rs.getString("sender_id"),
                 rs.getString("display_name"), rs.getString("sender_role"), rs.getString("body"),
                 instant(rs.getTimestamp("sent_at")),
                 instant(rs.getTimestamp("delivered_at")), instant(rs.getTimestamp("read_at")),
                 rs.getString("attachment_id"), rs.getString("original_filename"), rs.getString("attachment_type")
-        ), actor.id(), conversationId);
+        ), actor.id(), conversationId, beforeSentAt, beforeSentAt, pageSize);
+        java.util.Collections.reverse(page);
+        return page;
     }
 
     @Transactional
