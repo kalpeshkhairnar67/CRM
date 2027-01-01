@@ -1,21 +1,32 @@
 import { Client } from '@stomp/stompjs';
-import { Paperclip, Send } from 'lucide-react';
+import { Paperclip, RotateCcw, Send } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, webSocketUrl } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { StatusState } from '../components/StatusState';
 import type { ChatMessage, ConversationSummary, DirectoryUser } from '../types';
 
+interface PendingMessage {
+  key: string;
+  body: string;
+  attachmentName?: string;
+  failed: boolean;
+}
+
 export function MessagesPage() {
+  const PAGE_SIZE = 50;
   const { token, user } = useAuth();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [directory, setDirectory] = useState<DirectoryUser[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [body, setBody] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachment, setAttachment] = useState<File | null>(null);
+  const [pending, setPending] = useState<PendingMessage[]>([]);
   const attachmentInput = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -45,12 +56,39 @@ export function MessagesPage() {
 
   const loadMessages = useCallback(async (conversationId: string) => {
     if (!token || !conversationId) return;
-    const result = await api.conversationMessages(token, conversationId);
+    const result = await api.conversationMessages(token, conversationId, undefined, PAGE_SIZE);
     if (selectedIdRef.current !== conversationId) return;
     setMessages(result);
+    setHasMore(result.length >= PAGE_SIZE);
     const unread = result.filter((message) => message.senderId !== user?.id && !message.readAt);
     await Promise.all(unread.map((message) => api.markMessageRead(token, message.id)));
-  }, [token, user?.id]);
+  }, [PAGE_SIZE, token, user?.id]);
+
+  const loadOlder = useCallback(async () => {
+    if (!token || !selectedId || loadingOlder || messages.length === 0) return;
+    setLoadingOlder(true);
+    setError('');
+    try {
+      const container = historyRef.current;
+      const previousHeight = container?.scrollHeight ?? 0;
+      const previousTop = container?.scrollTop ?? 0;
+      const older = await api.conversationMessages(token, selectedId, messages[0].id, PAGE_SIZE);
+      if (selectedIdRef.current !== selectedId) return;
+      const known = new Set(messages.map((message) => message.id));
+      const fresh = older.filter((message) => !known.has(message.id));
+      setHasMore(older.length >= PAGE_SIZE);
+      if (fresh.length) {
+        setMessages((items) => [...fresh, ...items]);
+        requestAnimationFrame(() => {
+          if (container) container.scrollTop = previousTop + (container.scrollHeight - previousHeight);
+        });
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Older messages could not be loaded');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [PAGE_SIZE, loadingOlder, messages, selectedId, token]);
 
   useEffect(() => {
     setLoading(true);
@@ -63,6 +101,8 @@ export function MessagesPage() {
   useEffect(() => {
     if (!selectedId) {
       setMessages([]);
+      setHasMore(false);
+      setPending([]);
       return;
     }
     loadMessages(selectedId).catch((cause: unknown) =>
@@ -118,20 +158,37 @@ export function MessagesPage() {
     }
   }
 
+  async function deliver(draft: PendingMessage, attachmentFile: File | null) {
+    if (!token || !selectedId) return;
+    setPending((items) => items.map((item) => (item.key === draft.key ? { ...item, failed: false } : item)));
+    try {
+      const sent = await api.sendMessage(token, selectedId, draft.body, attachmentFile ?? undefined);
+      setMessages((items) => [...items, sent]);
+      setPending((items) => items.filter((item) => item.key !== draft.key));
+      await loadConversations();
+    } catch (cause) {
+      setPending((items) => items.map((item) => (item.key === draft.key ? { ...item, failed: true } : item)));
+      setError(cause instanceof Error ? cause.message : 'Message could not be sent');
+    }
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!token || !selectedId || (!body.trim() && !attachment)) return;
     setError('');
-    try {
-      const sent = await api.sendMessage(token, selectedId, body, attachment ?? undefined);
-      setMessages((items) => [...items, sent]);
-      setBody('');
-      setAttachment(null);
-      if (attachmentInput.current) attachmentInput.current.value = '';
-      await loadConversations();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Message could not be sent');
-    }
+    const draft: PendingMessage = {
+      key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      body,
+      attachmentName: attachment?.name,
+      failed: false,
+    };
+    setPending((items) => [...items, draft]);
+    setBody('');
+    setEmojiOpen(false);
+    const attachmentFile = attachment;
+    setAttachment(null);
+    if (attachmentInput.current) attachmentInput.current.value = '';
+    await deliver(draft, attachmentFile);
   }
 
   async function downloadAttachment(message: ChatMessage) {
@@ -193,8 +250,13 @@ export function MessagesPage() {
           <h2>{selected?.kind === 'GENERAL' ? selected.name : selected?.otherUserName ?? 'Select a conversation'}</h2>
           {selected
             ? <>
-              <div className="message-history" aria-live="polite" ref={historyRef}>
-                {messages.length === 0 && <p className="muted">No messages yet. Say hello to start the conversation.</p>}
+              <div className="message-history" aria-live="polite" ref={historyRef}
+                onScroll={(event) => {
+                  const target = event.currentTarget;
+                  if (target.scrollTop < 60 && hasMore && !loadingOlder) void loadOlder();
+                }}>
+                {loadingOlder && <p className="message-day">Loading older messages…</p>}
+                {messages.length === 0 && pending.length === 0 && <p className="muted">No messages yet. Say hello to start the conversation.</p>}
             {messages.map((message, index) => {
               const previous = messages[index - 1];
               const day = new Intl.DateTimeFormat('en-IN', {
@@ -225,6 +287,21 @@ export function MessagesPage() {
                 </div>
               );
             })}
+            {pending.map((item) => (
+              <div key={item.key}>
+                <article className={`chat-message chat-message-own${item.failed ? ' chat-message-failed' : ''}`}>
+                  <div className="chat-sender">
+                    <span className="message-avatar">{(user?.displayName ?? 'Me').slice(0, 2).toUpperCase()}</span>
+                    <div><strong>You</strong><small>{user?.role.replace(/_/g, ' ')}</small></div>
+                  </div>
+                  <p>{item.body}</p>
+                  {item.attachmentName && <small><Paperclip size={13} /> {item.attachmentName}</small>}
+                  <small>{item.failed
+                    ? <button type="button" className="retry-link" onClick={() => void deliver(item, null)}><RotateCcw size={12} /> Failed — tap to retry</button>
+                    : 'Sending…'}</small>
+                </article>
+              </div>
+            ))}
               </div>
               <form className="message-compose" onSubmit={(event) => void send(event)}>
             <div className="emoji-picker">
@@ -245,6 +322,7 @@ export function MessagesPage() {
             <button type="submit" className="button button-primary" disabled={!selectedId || (!body.trim() && !attachment)}><Send size={15} /> Send</button>
           </form>
           {attachment && <small className="muted">Attached: {attachment.name}</small>}
+          {pending.some((item) => item.failed) && <p className="form-error" role="alert">Some messages did not reach the server. Tap the failed message to retry.</p>}
             </>
           : <p className="muted">Pick a conversation on the left, or search for a colleague to start chatting.</p>}
         </section>

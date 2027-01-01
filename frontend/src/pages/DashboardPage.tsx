@@ -173,20 +173,20 @@ export function DashboardPage() {
       </section>
 
       {canSeeTeam && <div className="stat-grid">
-        <StatCard label="Total workforce" value={workforce.total} caption="Active employees" icon={UsersRound} accent="blue" />
-        <StatCard label="Present today" value={workforce.present} caption="Checked in" icon={CheckCircle2} accent="green" />
-        <StatCard label="Absent today" value={workforce.absent} caption="Not checked in; leave is noted below" icon={Users} accent="orange" />
+        <StatCard label="Total workforce" value={workforce.total} caption="Active employees" icon={UsersRound} accent="blue" href="/attendance-overview" />
+        <StatCard label="Present today" value={workforce.present} caption="Checked in" icon={CheckCircle2} accent="green" href="/attendance-overview" />
+        <StatCard label="Absent today" value={workforce.absent} caption="Not checked in after cutoff" icon={Users} accent="orange" href="/attendance-overview" />
         <StatCard label="Leave approvals" value={workforce.pendingApprovals} caption="Pending requests you can decide" icon={Clock} accent="pink" href="/leave?approvals=pending" />
       </div>}
 
-      {canSeeTeam && <div className="stat-grid stat-grid-secondary">
-        <StatCard label="On project today" value={workforce.onProject} caption="Assigned to projects today" icon={CalendarDays} accent="blue" />
+      {canSeeTeam && workforce.onProject > 0 && <div className="stat-grid stat-grid-secondary">
+        <StatCard label="On project today" value={workforce.onProject} caption="Checked in with a work mode" icon={CalendarDays} accent="blue" href="/attendance-overview" />
       </div>}
 
       <div className="dashboard-grid">
-        <section className="panel">
+        {canSeeTeam && <section className="panel">
           <PanelHeading title="Team status" subtitle="Live team records are served by your CRM backend." />
-          {!canSeeTeam || data.team.length === 0 ? <p className="muted">No team attendance records are available for this date.</p> : (
+          {data.team.length === 0 ? <p className="muted">No team attendance records are available for this date.</p> : (
             <div className="table-scroll"><table className="data-table">
               <thead><tr><th>Employee</th><th>Role</th><th>Status</th><th>Work mode</th><th>Check-in</th></tr></thead>
               <tbody>{data.team.map((member) => <tr key={member.userId}>
@@ -198,11 +198,11 @@ export function DashboardPage() {
               </tr>)}</tbody>
             </table></div>
           )}
-        </section>
+        </section>}
         <section className="panel">
           <PanelHeading title="Daily feed" subtitle="Updates, decisions and upcoming events." />
           {feed.length === 0 ? (
-            <p className="muted">No feed updates for today.</p>
+            <p className="muted">No upcoming or recent feed updates.</p>
           ) : (
             <ul className="feed-list">
               {feed.map((item) => (

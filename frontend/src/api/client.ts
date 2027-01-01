@@ -7,6 +7,7 @@ const apiBaseUrl = ((import.meta.env.VITE_API_URL as string | undefined) ?? '/ap
 const webSocketEndpoint = new URL(apiBaseUrl, window.location.origin);
 export const webSocketUrl = `${webSocketEndpoint.protocol === 'https:' ? 'wss:' : 'ws:'}//${webSocketEndpoint.host}/ws`;
 let refreshInFlight: Promise<AuthResponse> | null = null;
+const REQUEST_TIMEOUT_MS = 30000;
 
 async function request<T>(path: string, token?: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, token, init);
@@ -29,12 +30,22 @@ async function send(path: string, token: string | undefined, init: RequestInit):
     headers.set('Content-Type', 'application/json');
   }
 
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort();
+    else init.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+
   try {
-    return await fetch(`${apiBaseUrl}${path}`, { ...init, credentials: 'include', headers });
-  } catch {
-    const error = new Error('Cannot connect to server') as ApiError;
+    return await fetch(`${apiBaseUrl}${path}`, { ...init, credentials: 'include', headers, signal: controller.signal });
+  } catch (cause) {
+    const timedOut = cause instanceof DOMException && cause.name === 'AbortError' && !init.signal?.aborted;
+    const error = new Error(timedOut ? 'The server took too long to respond' : 'Cannot connect to server') as ApiError;
     error.status = 0;
     throw error;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
